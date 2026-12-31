@@ -4,7 +4,7 @@ export type Brief={title:string;label:string;scope:string;seal:string;stats:stri
 const clean=(s:string)=>String(s??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\u2192/g,'to').replace(/[^\x20-\x7e\xa0-\xff–—“”‘’•…]/g,' ').replace(/\s+/g,' ').trim();
 const green=rgb(.047,.21,.19),teal=rgb(.04,.36,.30),gold=rgb(.76,.52,.18),ink=rgb(.1,.19,.19),sub=rgb(.26,.36,.36),light=rgb(.92,.95,.93),white=rgb(1,1,1);
 export async function renderBrief(spec:Brief){
- const pdf=await PDFDocument.create(),normal=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold),serif=await pdf.embedFont(StandardFonts.TimesRomanBold);
+ const pdf=await PDFDocument.create(),normal=await pdf.embedFont(StandardFonts.Helvetica),bold=normal,serif=normal;
  const seal=await pdf.embedPng(spec.seal);
  pdf.setTitle(clean(spec.title));pdf.setSubject('Land reclamation • preliminary research');pdf.setCreator('Land reclamation workspace');
  let page:PDFPage,y=0;

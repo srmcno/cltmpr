@@ -196,3 +196,18 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #c1
 }
 
 .economics table{width:100%;font-size:12px;border-collapse:collapse}.economics :is(th,td){padding:8px 3px;text-align:right;border-bottom:1px solid var(--border-subtle);font-variant-numeric:tabular-nums}.economics :is(th,td):first-child{text-align:left}.economics details a{display:block;padding:5px 0;color:var(--accent-forest)}.economics summary{cursor:pointer;font-weight:700}.economics select{font-size:12px;max-width:52%;padding:5px;color:var(--ink-primary);background:var(--bg-surface);border:1px solid var(--border-strong);border-radius:6px}
+
+:root{--font-sans:"Gill Sans MT","Gill Sans Nova","Proxima Nova","Gill Sans",Lato,"Segoe UI",sans-serif;--font-display:var(--font-sans)}
+body,#root :is(h1,h2,h3,h4,h5,h6,strong,b,button,a,label,select,textarea,input,summary,.leaflet-container,.leaflet-tooltip,.badge,.panel-box-title,.brand-title,.brand-subtitle,.page-lead,td,th){font-family:var(--font-sans)!important;font-synthesis:none}
+#root :is(h1,h2,h3,h4,h5,h6,b,strong,th,button,a,summary,.badge,.panel-box-title,.stat-value,.metric-value,.nav-tab,.section-title,[style*="font-weight"]){font-weight:500!important}
+#root .brand-title h1{font-weight:400!important;font-size:19px;letter-spacing:-.025em;white-space:nowrap}
+#root .brand-subtitle{font-size:11px;letter-spacing:.035em;font-weight:400;text-transform:none}
+#root .brand-mark{border:0;background:transparent;box-shadow:none;object-fit:contain;border-radius:0;padding:0}
+#root .nav-tab{padding-inline:10px}#root .flora-card{line-height:1.42}
+#root .flora-card .badge{font-size:12px}
+#root .flora-card details{margin:8px 0;color:var(--ink-secondary)}
+#root .flora-card summary{cursor:pointer;min-height:30px}
+#root .flora-card a{text-decoration:underline;text-underline-offset:3px;color:inherit}
+@media(max-width:1250px){#root .brand-title h1{font-size:17px}#root .nav-tab{padding-inline:7px}}
+@media(max-width:740px){#root .brand-title h1{font-size:16px}#root .brand-subtitle{font-size:10.5px}}
+@media(max-width:420px){#root .brand-title h1{font-size:15px}}

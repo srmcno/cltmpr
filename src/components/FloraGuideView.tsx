@@ -25,6 +25,7 @@ const SEASONS: ('All' | SeasonalWindow)[] = [
 ];
 
 export function FloraGuideView({ onHighlightOnMap }: FloraGuideViewProps) {
+  const [partial, partialResult] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [loadingCounts, setLoadingCounts] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'All' | CulturalPlantSpecies['category']>('All');
@@ -34,9 +35,10 @@ export function FloraGuideView({ onHighlightOnMap }: FloraGuideViewProps) {
     setLoadingCounts(true);
     try {
       const next = await apiFetchAllGbifCounts();
-      setCounts(next);
+      partialResult(Object.keys(next).length!==CHOCTAW_CULTURAL_SPECIES.length);
+      setCounts(prev=>({...prev,...next}));
     } catch {
-      // Keep prior counts if transient offline error occurs
+      partialResult(true);
     } finally {
       setLoadingCounts(false);
     }
@@ -60,9 +62,9 @@ export function FloraGuideView({ onHighlightOnMap }: FloraGuideViewProps) {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h2>Choctaw Cultural Flora Guide (15 Species)</h2>
+          <h2>Cultural flora guide · {CHOCTAW_CULTURAL_SPECIES.length} species</h2>
           <p className="page-lead">
-            Fifteen culturally significant plants screened by CLTMPR v3 across southeastern Oklahoma — contrasting canopy/evergreen species detectable via LiDAR and leaf-off imagery against understory and herbaceous taxa evaluated through habitat suitability modeling.
+            Use the calendar to plan a field visit. Public GBIF observations cover a regional search area in southeastern Oklahoma. A record or a habitat match cannot confirm a plant on a tract. Verify cultural guidance with CNO reviewers.
           </p>
         </div>
         <button type="button" className="btn btn-sm" disabled={loadingCounts} onClick={() => void loadGbifCounts()}>
@@ -71,6 +73,7 @@ export function FloraGuideView({ onHighlightOnMap }: FloraGuideViewProps) {
         </button>
       </div>
 
+      {partial && <p role="status" className="page-lead">Some counts did not refresh. Previous counts are retained where available. Missing data does not mean absence.</p>}
       {/* 4-Season Remote-Sensing & Field Walkover Calendar */}
       <section className="panel-box" style={{ marginBottom: 16 }} aria-label="4-Season Survey Calendar">
         <div className="panel-box-title">
@@ -177,8 +180,8 @@ export function FloraGuideView({ onHighlightOnMap }: FloraGuideViewProps) {
                 <span className={isDirect ? 'badge badge-ok' : 'badge badge-river'}>{sp.detectionMethod}</span>
                 <span className="badge badge-neutral">{sp.category}</span>
                 <span className="badge badge-earth">{sp.seasonalWindow}</span>
-                {gbifCount !== undefined && (
-                  <span className="badge badge-gold">{gbifCount} GBIF SE OK</span>
+                {gbifCount === undefined ? <span className="badge badge-neutral">{loadingCounts ? "Checking GBIF…" : "GBIF unavailable"}</span> : (
+                  <span className="badge badge-gold">{gbifCount} GBIF records</span>
                 )}
               </div>
 
@@ -203,7 +206,8 @@ export function FloraGuideView({ onHighlightOnMap }: FloraGuideViewProps) {
                   <span>Highlight GBIF Records on Map</span>
                 </button>
               </div>
-            </article>
+            <details><summary>Source &amp; field verification</summary><a href={`https://www.gbif.org/species/${sp.gbifTaxonKey}`} target="_blank" rel="noreferrer">Review the GBIF taxon</a><p>Check observation dates and location accuracy. The map displays up to 100 records. Confirm identification in the field and keep sensitive locations internal.</p></details>
+              </article>
           );
         })}
       </div>

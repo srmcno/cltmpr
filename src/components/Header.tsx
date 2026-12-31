@@ -67,8 +67,8 @@ export function Header({
       <div className="brand-group">
         <img className="brand-mark" src="/seal-white.png" alt="Great Seal of the Choctaw Nation" />
         <div className="brand-title">
-          <h1>CLTMPR</h1>
-          <span className="brand-subtitle">Choctaw Nation Tribal Land Reclamation</span>
+          <h1>Tribal Land Reclamation</h1>
+          <span className="brand-subtitle">Choctaw Nation of Oklahoma</span>
         </div>
       </div>
 

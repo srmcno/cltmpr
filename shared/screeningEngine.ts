@@ -61,7 +61,7 @@ import type {
 } from './types.ts';
 
 const DEFAULT_TIMEOUT_MS = 8500;
-const USER_AGENT = 'CLTMPR-Choctaw-Land-Screening-PoC/3.0';
+const USER_AGENT = 'Tribal Land Reclamation-Choctaw-Land-Screening-PoC/3.0';
 
 const PUBLIC_DISCLAIMERS = [
   'Public-data predictive screening only — NOT a substitute for official Oklahoma Archaeological Survey (OAS) or Choctaw Nation THPO restricted site file clearance.',
@@ -2009,7 +2009,7 @@ export async function fetchAllGbifSpeciesCounts(): Promise<Record<string, number
     CHOCTAW_CULTURAL_SPECIES.map(async (sp) => {
       const p = new URLSearchParams({
         taxonKey: String(sp.gbifTaxonKey),
-        decimalLatitude: '33.60,35.50',
+        decimalLatitude: '33.60,35.50', occurrenceStatus: 'PRESENT', hasGeospatialIssue: 'false', stateProvince: 'Oklahoma',
         decimalLongitude: '-96.65,-94.40',
         hasCoordinate: 'true',
         limit: '0',
@@ -2020,7 +2020,7 @@ export async function fetchAllGbifSpeciesCounts(): Promise<Record<string, number
         7000,
         1,
       );
-      counts[sp.scientificName] = res.count ?? 0;
+      if (typeof res.count === "number" && Number.isInteger(res.count) && res.count >= 0) counts[sp.scientificName] = res.count;
     }),
   );
   return counts;
@@ -2039,10 +2039,11 @@ export async function fetchGbifCulturalSpecies(scientificName?: string): Promise
   const match = CHOCTAW_CULTURAL_SPECIES.find(
     (s) => s.scientificName.toLowerCase() === target.toLowerCase() || s.id === target.toLowerCase(),
   );
-  const queryName = match?.scientificName ?? 'Arundinaria gigantea';
+  if (!match) throw new Error('Choose a plant in the guide.');
+  const queryName = match.scientificName;
 
   const p = new URLSearchParams({
-    decimalLatitude: '33.60,35.50',
+    decimalLatitude: '33.60,35.50', occurrenceStatus: 'PRESENT', hasGeospatialIssue: 'false', stateProvince: 'Oklahoma',
     decimalLongitude: '-96.65,-94.40',
     hasCoordinate: 'true',
     limit: '100',

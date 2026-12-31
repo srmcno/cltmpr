@@ -84,9 +84,9 @@ ${pts}
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="CLTMPR Choctaw Nation Land Reclamation (${mode})" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Tribal Land Reclamation (${mode})" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
-    <name>CLTMPR Field Walkover Kit</name>
+    <name>Tribal Land Reclamation Field Walkover Kit</name>
     <time>${new Date().toISOString()}</time>
   </metadata>
 ${waypoints}
@@ -122,7 +122,7 @@ export function exportParcelsToKml(
   return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
-    <name>CLTMPR Choctaw Nation Reclamation Candidates (${mode})</name>
+    <name>Tribal Land Reclamation Candidates (${mode})</name>
 ${placemarks}
   </Document>
 </kml>`;

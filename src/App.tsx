@@ -42,11 +42,11 @@ const SovereigntyDialog = lazy(() => import('./components/SovereigntyDialog.tsx'
 const THEME_KEY = 'cltmpr_theme_v2';
 
 const TAB_TITLES: Record<ActiveTab, string> = {
-  map: 'Map Explorer | CLTMPR — Choctaw Nation Tribal Land Reclamation',
-  atlas: 'County explorer | CLTMPR',
-  pipeline: 'Reclamation Pipeline | CLTMPR — Choctaw Nation Tribal Land Reclamation',
-  flora: 'Cultural Flora Guide | CLTMPR — Choctaw Nation Tribal Land Reclamation',
-  methodology: 'Methodology & Sovereignty | CLTMPR — Choctaw Nation Tribal Land Reclamation',
+  map: 'Map Explorer | Tribal Land Reclamation',
+  atlas: 'County explorer | Tribal Land Reclamation',
+  pipeline: 'Reclamation Pipeline | Tribal Land Reclamation',
+  flora: 'Cultural Flora Guide | Tribal Land Reclamation',
+  methodology: 'Methodology & Sovereignty | Tribal Land Reclamation',
 };
 
 const VALID_TABS: ActiveTab[] = ['map', 'atlas', 'pipeline', 'flora', 'methodology'];

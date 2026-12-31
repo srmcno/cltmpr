@@ -484,7 +484,7 @@ export function ParcelDossierDialog({
                 </div>
               </div>
               <div style={{ textAlign: 'right', fontSize: 10, color: '#555' }}>
-                <div><strong>CLTMPR · Planning draft</strong></div>
+                <div><strong>Tribal Land Reclamation · Planning draft</strong></div>
                 <div>Generated: {new Date().toLocaleDateString('en-US')}</div>
                 <div>Tier: {draft.sensitivityTier}</div>
               </div>

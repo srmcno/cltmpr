@@ -305,7 +305,7 @@ export function exportParcelsToGeoJson(
   const safe = applyExportSovereignty(parcels, mode);
   const fc = {
     type: 'FeatureCollection',
-    name: `CLTMPR Choctaw Nation Reclamation Parcels (${mode})`,
+    name: `Tribal Land Reclamation Parcels (${mode})`,
     features: safe.map((p) => ({
       type: 'Feature',
       geometry: p.boundary ?? { type: 'Point', coordinates: [p.centroid.lon, p.centroid.lat] },

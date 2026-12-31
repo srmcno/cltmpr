@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'cltmpr-shell-v6';
-const API_CACHE = 'cltmpr-api-v6';
+const SHELL_CACHE = 'cltmpr-shell-v7';
+const API_CACHE = 'cltmpr-api-v7';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/seal.png', '/seal-white.png', '/region-v1.json'];
 
 self.addEventListener('install', (event) => {

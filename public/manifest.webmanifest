@@ -1,6 +1,6 @@
 {
-  "name": "CLTMPR — Choctaw Nation Tribal Land Reclamation",
-  "short_name": "CLTMPR",
+  "name": "Tribal Land Reclamation",
+  "short_name": "Tribal Land Reclamation",
   "description": "Public-data Tribal Land Reclamation & Cultural-Ecological Screening Platform for the Choctaw Nation of Oklahoma.",
   "start_url": "/",
   "scope": "/",
