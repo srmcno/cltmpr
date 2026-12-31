@@ -1,5 +1,5 @@
 import { CHOCTAW_COUNTIES, LANDMARK_PRESETS } from '@shared/choctawData.ts';
-import { BookOpen, Compass, Database, FileSpreadsheet, ShieldCheck, Sprout } from 'lucide-react';
+import { BookOpen, Compass, Database, FileSpreadsheet, Moon, ShieldCheck, Sprout, Sun } from 'lucide-react';
 
 export type ActiveTab = 'map' | 'pipeline' | 'flora' | 'methodology';
 
@@ -11,6 +11,8 @@ interface HeaderProps {
   isSupabaseConfigured: boolean;
   userEmail: string | null;
   parcelCount: number;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
   onOpenAuth: () => void;
   onOpenSovereignty: () => void;
 }
@@ -23,6 +25,8 @@ export function Header({
   isSupabaseConfigured,
   userEmail,
   parcelCount,
+  theme,
+  onToggleTheme,
   onOpenAuth,
   onOpenSovereignty,
 }: HeaderProps) {
@@ -48,52 +52,28 @@ export function Header({
     <header className="app-header">
       <div className="brand-group">
         <div className="brand-mark" aria-hidden="true">
-          <Compass size={20} strokeWidth={2} />
+          <Compass size={20} strokeWidth={2.2} />
         </div>
         <div className="brand-title">
           <h1>CLTMPR</h1>
-          <span className="brand-subtitle">Choctaw Nation Land Screening PoC</span>
+          <span className="brand-subtitle">Choctaw Nation Land Screening</span>
         </div>
       </div>
 
       <nav className="primary-nav" aria-label="Primary" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'map'}
-          className="nav-tab"
-          onClick={() => onTabChange('map')}
-        >
+        <button type="button" role="tab" aria-selected={activeTab === 'map'} className="nav-tab" onClick={() => onTabChange('map')}>
           <Compass size={15} aria-hidden="true" />
           <span>Map Explorer</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'pipeline'}
-          className="nav-tab"
-          onClick={() => onTabChange('pipeline')}
-        >
+        <button type="button" role="tab" aria-selected={activeTab === 'pipeline'} className="nav-tab" onClick={() => onTabChange('pipeline')}>
           <FileSpreadsheet size={15} aria-hidden="true" />
           <span>Pipeline ({parcelCount})</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'flora'}
-          className="nav-tab"
-          onClick={() => onTabChange('flora')}
-        >
+        <button type="button" role="tab" aria-selected={activeTab === 'flora'} className="nav-tab" onClick={() => onTabChange('flora')}>
           <Sprout size={15} aria-hidden="true" />
           <span>Cultural Flora</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'methodology'}
-          className="nav-tab"
-          onClick={() => onTabChange('methodology')}
-        >
+        <button type="button" role="tab" aria-selected={activeTab === 'methodology'} className="nav-tab" onClick={() => onTabChange('methodology')}>
           <BookOpen size={15} aria-hidden="true" />
           <span>Methodology</span>
         </button>
@@ -131,28 +111,23 @@ export function Header({
 
         <button
           type="button"
-          className="btn btn-sm"
-          onClick={onOpenSovereignty}
-          title="Public Data & Indigenous Data Sovereignty Guardrails"
+          className="header-btn"
+          onClick={onToggleTheme}
+          aria-label={`Switch to ${theme === 'light' ? 'dark satellite' : 'light'} mode`}
+          title={`Switch to ${theme === 'light' ? 'dark satellite' : 'light'} mode`}
         >
+          {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
+        </button>
+
+        <button type="button" className="header-btn" onClick={onOpenSovereignty} title="Indigenous Data Sovereignty Guardrails">
           <ShieldCheck size={14} aria-hidden="true" />
           <span>Public PoC</span>
         </button>
 
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={onOpenAuth}
-        >
+        <button type="button" className="header-btn" onClick={onOpenAuth}>
           <Database size={14} aria-hidden="true" />
           <span>
-            {userEmail
-              ? userEmail.split('@')[0]
-              : storageMode === 'supabase'
-                ? 'Supabase'
-                : isSupabaseConfigured
-                  ? 'Sign In'
-                  : 'Local Mode'}
+            {userEmail ? userEmail.split('@')[0] : storageMode === 'supabase' ? 'Supabase' : isSupabaseConfigured ? 'Sign In' : 'Local'}
           </span>
         </button>
       </div>

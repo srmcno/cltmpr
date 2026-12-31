@@ -12,8 +12,8 @@ body {
   background: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.48;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -28,7 +28,7 @@ h2,
 h3,
 h4 {
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.015em;
   margin: 0;
   color: var(--ink-primary);
@@ -67,7 +67,6 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
-/* Visually hidden utility per Modern Web Guidance */
 .visually-hidden:where(:not(:focus-within, :active)) {
   position: absolute !important;
   clip-path: inset(50%) !important;
@@ -89,11 +88,10 @@ textarea {
   color: #fff;
   padding: 8px 14px;
   border-radius: var(--radius-sm);
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
 }
 
-/* Native <dialog> scroll containment per Modern Web Guidance */
 dialog {
   padding: 0;
   border: 1px solid var(--border-strong);
@@ -101,8 +99,8 @@ dialog {
   background: var(--bg-surface);
   color: var(--ink-primary);
   box-shadow: var(--shadow-lg);
-  max-width: min(880px, calc(100vw - 24px));
-  max-height: calc(100vh - 32px);
+  max-width: min(960px, calc(100vw - 24px));
+  max-height: calc(100vh - 30px);
   width: 100%;
 }
 
@@ -116,23 +114,27 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(25, 30, 25, 0.5);
-  backdrop-filter: blur(2px);
+  background: rgba(8, 18, 15, 0.58);
+  backdrop-filter: blur(3px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 
-/* Custom Leaflet overrides for cohesive archival cartography */
 .leaflet-container {
   font-family: var(--font-sans);
-  background: #e9e4d7;
+  background: #10201a;
 }
 
 .leaflet-popup-content-wrapper {
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
   box-shadow: var(--shadow-md);
   color: var(--ink-primary);
+}
+
+.leaflet-popup-tip {
+  background: var(--bg-surface);
 }
 
 .leaflet-popup-content {
@@ -143,8 +145,13 @@ dialog::backdrop {
 
 .leaflet-control-attribution {
   font-size: 10px;
-  background: rgba(245, 242, 234, 0.88) !important;
-  color: var(--ink-secondary) !important;
+  background: rgba(13, 35, 28, 0.78) !important;
+  color: #d8e5e0 !important;
+  backdrop-filter: blur(4px);
+}
+
+.leaflet-control-attribution a {
+  color: #7ee0b8 !important;
 }
 
 .custom-svg-marker {

@@ -11,6 +11,8 @@ import type {
   ScreeningResult,
 } from '@shared/types.ts';
 import { AuthDialog } from './components/AuthDialog.tsx';
+import { CompareParcelsDialog } from './components/CompareParcelsDialog.tsx';
+import { ContactSheetDialog } from './components/ContactSheetDialog.tsx';
 import { FloraGuideView } from './components/FloraGuideView.tsx';
 import { Header, type ActiveTab } from './components/Header.tsx';
 import { InspectorPanel } from './components/InspectorPanel.tsx';
@@ -24,6 +26,8 @@ import { deleteParcel, loadParcels, resetSampleParcels, saveParcel } from './lib
 import { isSupabaseConfigured, supabase } from './lib/supabase.ts';
 import { useCallback, useEffect, useState } from 'react';
 
+const THEME_KEY = 'cltmpr_theme_v2';
+
 const TAB_TITLES: Record<ActiveTab, string> = {
   map: 'Map Explorer | CLTMPR — Choctaw Nation Land Screening',
   pipeline: 'Acquisition Pipeline | CLTMPR — Choctaw Nation Land Screening',
@@ -32,6 +36,13 @@ const TAB_TITLES: Record<ActiveTab, string> = {
 };
 
 export default function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [activeTab, setActiveTab] = useState<ActiveTab>('map');
   const [boundaryGeoJson, setBoundaryGeoJson] = useState<GeoJsonFeatureCollection | null>(null);
   const [parcels, setParcels] = useState<CandidateParcel[]>([]);
@@ -57,14 +68,23 @@ export default function App() {
   const [requestedPreset, setRequestedPreset] = useState<{ id: ScreeningPresetId; nonce: number } | null>(null);
 
   const [activeDossier, setActiveDossier] = useState<CandidateParcel | null>(null);
+  const [compareList, setCompareList] = useState<CandidateParcel[]>([]);
+  const [contactSheetOpen, setContactSheetOpen] = useState(false);
   const [reScreeningId, setReScreeningId] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [sovereigntyOpen, setSovereigntyOpen] = useState(false);
   const [announcement, setAnnouncement] = useState('');
 
-  const announce = useCallback((msg: string) => {
-    setAnnouncement(msg);
-  }, []);
+  const announce = useCallback((msg: string) => setAnnouncement(msg), []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Ignore storage error
+    }
+  }, [theme]);
 
   useEffect(() => {
     document.title = TAB_TITLES[activeTab];
@@ -108,9 +128,7 @@ export default function App() {
       try {
         const res = await apiScreenPoint(lat, lon, weights);
         setScreeningResult(res);
-        announce(
-          `Screened ${res.boundary.countyName ?? 'Oklahoma'} site. Composite score ${res.compositeScore} out of 100.`,
-        );
+        announce(`Screened ${res.boundary.countyName ?? 'Oklahoma'} site. Composite score ${res.compositeScore} out of 100.`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to screen selected point.';
         setScreeningError(msg);
@@ -126,7 +144,7 @@ export default function App() {
     async (polygon: GeoJsonPolygon) => {
       setScreeningLoading(true);
       setScreeningError(null);
-      setLoadingLabel('Running geodesic area & multi-point interior federal GIS screening…');
+      setLoadingLabel('Running geodesic area & multi-point interior screening across 11 public APIs…');
       try {
         const res = await apiScreenParcel(polygon, weights);
         setScreeningResult(res);
@@ -147,12 +165,7 @@ export default function App() {
       const isTract = 'polygon' in res && res.acreage > 0;
       const county = res.boundary.countyName ?? 'Unknown';
       const riverLabel = res.hydrology.nearestNamedStream ? `near ${res.hydrology.nearestNamedStream}` : 'Tract';
-      const liveComposite = computeCompositeScore(
-        res.rivercaneBreakdown.score,
-        res.culturalBreakdown.score,
-        res.feasibilityBreakdown.score,
-        weights,
-      );
+      const liveComposite = computeCompositeScore(res.rivercaneBreakdown.score, res.culturalBreakdown.score, res.feasibilityBreakdown.score, weights);
       const now = new Date().toISOString();
       const parcel: CandidateParcel = {
         id: `parcel-${Date.now()}`,
@@ -171,6 +184,7 @@ export default function App() {
         feasibilityScore: res.feasibilityBreakdown.score,
         screening: res,
         checklist: createDefaultFeeToTrustChecklist(),
+        localContextLabels: res.culturalBreakdown.score >= 70 ? ['tk-cs'] : [],
         notes: res.soil.muname ? `Dominant soil: ${res.soil.muname} (${res.soil.floodFrequency ?? 'N/A'} flood).` : '',
         createdAt: now,
         updatedAt: now,
@@ -194,12 +208,7 @@ export default function App() {
           ...parcel,
           county: fresh.boundary.countyName ?? parcel.county,
           plssDescription: fresh.plss.legalDescription ?? parcel.plssDescription,
-          compositeScore: computeCompositeScore(
-            fresh.rivercaneBreakdown.score,
-            fresh.culturalBreakdown.score,
-            fresh.feasibilityBreakdown.score,
-            weights,
-          ),
+          compositeScore: computeCompositeScore(fresh.rivercaneBreakdown.score, fresh.culturalBreakdown.score, fresh.feasibilityBreakdown.score, weights),
           rivercaneScore: fresh.rivercaneBreakdown.score,
           culturalScore: fresh.culturalBreakdown.score,
           feasibilityScore: fresh.feasibilityBreakdown.score,
@@ -248,12 +257,8 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <a href="#main-content" className="skip-link visually-hidden">
-        Skip to main content
-      </a>
-      <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-        {announcement}
-      </div>
+      <a href="#main-content" className="skip-link visually-hidden">Skip to main content</a>
+      <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
 
       <Header
         activeTab={activeTab}
@@ -263,6 +268,8 @@ export default function App() {
         isSupabaseConfigured={isSupabaseConfigured}
         userEmail={userEmail}
         parcelCount={parcels.length}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
         onOpenAuth={() => setAuthOpen(true)}
         onOpenSovereignty={() => setSovereigntyOpen(true)}
       />
@@ -294,6 +301,7 @@ export default function App() {
               onSaveParcel={(r) => void handleSaveFromScreening(r)}
               onSelectLandmark={handleSelectLandmark}
               onSwitchToLidar={() => setRequestedPreset({ id: 'lidar', nonce: Date.now() })}
+              onOpenContactSheet={() => setContactSheetOpen(true)}
               onHighlightSpecies={handleHighlightSpecies}
             />
           </div>
@@ -313,12 +321,12 @@ export default function App() {
               announce('Restored 4 Choctaw Nation sample PoC tracts.');
             }}
             onReScreenParcel={(p) => void handleReScreenParcel(p)}
+            onCompareSelected={(selected) => setCompareList(selected)}
             reScreeningId={reScreeningId}
           />
         )}
 
         {activeTab === 'flora' && <FloraGuideView onHighlightOnMap={handleHighlightSpecies} />}
-
         {activeTab === 'methodology' && <MethodologyView />}
       </main>
 
@@ -343,13 +351,19 @@ export default function App() {
         reScreening={reScreeningId === activeDossier?.id}
       />
 
-      <AuthDialog
-        open={authOpen}
-        userEmail={userEmail}
-        onClose={() => setAuthOpen(false)}
-        onAuthChanged={() => void refreshAuth()}
+      <ContactSheetDialog
+        result={screeningResult}
+        open={contactSheetOpen}
+        onClose={() => setContactSheetOpen(false)}
       />
 
+      <CompareParcelsDialog
+        parcels={compareList}
+        open={compareList.length >= 2}
+        onClose={() => setCompareList([])}
+      />
+
+      <AuthDialog open={authOpen} userEmail={userEmail} onClose={() => setAuthOpen(false)} onAuthChanged={() => void refreshAuth()} />
       <SovereigntyDialog open={sovereigntyOpen} onClose={() => setSovereigntyOpen(false)} />
     </div>
   );

@@ -1,5 +1,5 @@
-import { CHOCTAW_CULTURAL_SPECIES } from '@shared/choctawData.ts';
-import { polygonAreaAcres } from '@shared/geometry.ts';
+import { CHOCTAW_COUNTIES, CHOCTAW_CULTURAL_SPECIES, LANDMARK_PRESETS, WAYBACK_VINTAGES } from '@shared/choctawData.ts';
+import { haversineDistanceM, isValidFiniteCoord, isWithinOklahomaBounds, polygonAreaAcres } from '@shared/geometry.ts';
 import type {
   CandidateParcel,
   GbifRecord,
@@ -14,23 +14,41 @@ import {
   createSvgMarkerIcon,
   createTargetReticleIcon,
 } from '@/lib/leafletArcGis.ts';
+import { GoogleMapEngine } from './GoogleMapEngine.tsx';
 import L from 'leaflet';
 import {
   Check,
   ChevronDown,
   ChevronUp,
+  Columns2,
   Crosshair,
+  Globe,
   Layers,
   Pentagon,
+  Ruler,
+  Search,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-export type BasemapId = 'usgs-imagery' | 'usgs-topo' | 'esri-imagery' | 'osm';
+export type BasemapId =
+  | 'esri-clarity'
+  | 'esri-imagery'
+  | 'naip-natural'
+  | 'naip-cir'
+  | 'naip-ndvi'
+  | 'wayback-winter-2026'
+  | 'wayback-summer-2026'
+  | 'wayback-historic-2014'
+  | 'usgs-topo'
+  | 'osm';
+
 export type ScreeningPresetId = 'rivercane' | 'lidar' | 'terrain';
+export type SwipeLayerId = 'off' | 'hillshade' | 'naip-cir' | 'naip-ndvi' | 'wayback-2014';
 
 export interface OverlayState {
+  hybridLabels: boolean;
   hillshade: boolean;
   slope: boolean;
   contours: boolean;
@@ -60,6 +78,7 @@ interface MapWorkspaceProps {
 }
 
 const DEFAULT_OVERLAYS: OverlayState = {
+  hybridLabels: true,
   hillshade: false,
   slope: false,
   contours: false,
@@ -72,6 +91,8 @@ const DEFAULT_OVERLAYS: OverlayState = {
   parcels: true,
   boundary: true,
 };
+
+const GOOGLE_MAPS_API_KEY = ((import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '').trim();
 
 export function MapWorkspace({
   boundaryGeoJson,
@@ -87,20 +108,31 @@ export function MapWorkspace({
   onAnnounce,
   requestedPreset,
 }: MapWorkspaceProps) {
+  const mapPaneRef = useRef<HTMLDivElement | null>(null);
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const basemapLayerRef = useRef<L.TileLayer | null>(null);
+  const basemapLayerRef = useRef<L.Layer | null>(null);
+  const labelLayersRef = useRef<L.Layer[]>([]);
   const overlayLayersRef = useRef<Record<string, L.Layer>>({});
+  const swipeLayerRef = useRef<L.Layer | null>(null);
   const markerGroupRef = useRef<L.LayerGroup | null>(null);
   const parcelGroupRef = useRef<L.LayerGroup | null>(null);
   const gbifGroupRef = useRef<L.LayerGroup | null>(null);
   const boundaryLayerRef = useRef<L.GeoJSON | null>(null);
   const drawGroupRef = useRef<L.LayerGroup | null>(null);
+  const measureGroupRef = useRef<L.LayerGroup | null>(null);
 
-  const [mode, setMode] = useState<'point' | 'draw'>('point');
-  const [basemap, setBasemap] = useState<BasemapId>('usgs-imagery');
+  const [engine, setEngine] = useState<'leaflet' | 'google'>('leaflet');
+  const [googleNotice, setGoogleNotice] = useState(false);
+  const [mapCenter, setMapCenter] = useState({ lat: 34.48, lon: -95.48 });
+  const [mapZoom, setMapZoom] = useState(8);
+
+  const [mode, setMode] = useState<'point' | 'draw' | 'measure'>('point');
+  const [basemap, setBasemap] = useState<BasemapId>('esri-clarity');
   const [activePreset, setActivePreset] = useState<ScreeningPresetId>('rivercane');
   const [overlays, setOverlays] = useState<OverlayState>(DEFAULT_OVERLAYS);
+  const [swipeLayer, setSwipeLayer] = useState<SwipeLayerId>('off');
+  const [swipePct, setSwipePct] = useState(52);
   const [opacities, setOpacities] = useState<Record<string, number>>({
     hillshade: 0.78,
     slope: 0.6,
@@ -109,19 +141,22 @@ export function MapWorkspace({
     nwi: 0.55,
     ssurgo: 0.55,
     nlcd: 0.5,
-    plss: 0.75,
+    plss: 0.72,
   });
-  const [dockOpen, setDockOpen] = useState(() => (typeof window !== 'undefined' ? window.innerHeight >= 800 : true));
+  const [dockOpen, setDockOpen] = useState(() => (typeof window !== 'undefined' ? window.innerHeight >= 820 : true));
   const [drawPoints, setDrawPoints] = useState<[number, number][]>([]);
+  const [measurePoints, setMeasurePoints] = useState<[number, number][]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
   const applyPreset = (preset: ScreeningPresetId) => {
     setActivePreset(preset);
     if (preset === 'rivercane') {
-      setBasemap('usgs-imagery');
+      setBasemap('esri-clarity');
       setOverlays((o) => ({
         ...o,
+        hybridLabels: true,
         hillshade: false,
         slope: false,
         contours: false,
@@ -132,11 +167,12 @@ export function MapWorkspace({
         plss: true,
         gbif: true,
       }));
-      onAnnounce('Applied Rivercane & Riparian preset (Imagery + NHD + NWI + SSURGO + GBIF).');
+      onAnnounce('Applied Rivercane & Riparian preset (Esri Clarity Satellite + NHD + NWI + SSURGO + GBIF).');
     } else if (preset === 'lidar') {
-      setBasemap('usgs-topo');
+      setBasemap('esri-clarity');
       setOverlays((o) => ({
         ...o,
+        hybridLabels: true,
         hillshade: true,
         slope: false,
         contours: true,
@@ -146,25 +182,25 @@ export function MapWorkspace({
         nlcd: false,
         plss: true,
       }));
-      onAnnounce('Applied LiDAR Archaeological Relief preset (3DEP Multidirectional Hillshade + 5ft Contours + PLSS).');
+      onAnnounce('Applied LiDAR Relief preset (3DEP Multidirectional Hillshade + 5-ft Contours + PLSS).');
     } else {
-      setBasemap('usgs-topo');
+      setBasemap('naip-cir');
       setOverlays((o) => ({
         ...o,
+        hybridLabels: true,
         hillshade: false,
         slope: true,
         contours: false,
         nhd: true,
         nwi: false,
         ssurgo: false,
-        nlcd: true,
+        nlcd: false,
         plss: true,
       }));
-      onAnnounce('Applied Terrain & Soils preset (3DEP Slope Map + NLCD Land Cover + PLSS).');
+      onAnnounce('Applied Spectral & Terrain preset (NAIP Color-Infrared + 3DEP Slope + PLSS).');
     }
   };
 
-  // Respond to external preset switch (e.g., from InspectorPanel "LiDAR Relief" button)
   useEffect(() => {
     if (!requestedPreset) return;
     applyPreset(requestedPreset.id);
@@ -173,74 +209,205 @@ export function MapWorkspace({
 
   // Initialize Leaflet map once
   useEffect(() => {
-    if (!mapElRef.current || mapRef.current) return;
+    if (engine !== 'leaflet' || !mapElRef.current || mapRef.current) return;
 
     const map = L.map(mapElRef.current, {
-      center: [34.48, -95.48],
-      zoom: 8,
+      center: [mapCenter.lat, mapCenter.lon],
+      zoom: mapZoom,
       zoomControl: false,
       preferCanvas: true,
     });
     L.control.zoom({ position: 'topright' }).addTo(map);
     L.control.scale({ position: 'bottomright', imperial: true, metric: true }).addTo(map);
 
+    // Create dedicated pane for Swipe Compare right-hand clipped layer
+    const swipePane = map.createPane('swipePane');
+    swipePane.style.zIndex = '390';
+    swipePane.style.pointerEvents = 'none';
+
     markerGroupRef.current = L.layerGroup().addTo(map);
     parcelGroupRef.current = L.layerGroup().addTo(map);
     gbifGroupRef.current = L.layerGroup().addTo(map);
     drawGroupRef.current = L.layerGroup().addTo(map);
+    measureGroupRef.current = L.layerGroup().addTo(map);
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       if (modeRef.current === 'point') {
         onPointSelected(e.latlng.lat, e.latlng.lng);
-      } else {
+      } else if (modeRef.current === 'draw') {
         setDrawPoints((prev) => [...prev, [e.latlng.lng, e.latlng.lat]]);
+      } else {
+        setMeasurePoints((prev) => [...prev, [e.latlng.lng, e.latlng.lat]]);
       }
+    });
+
+    map.on('moveend zoomend', () => {
+      const c = map.getCenter();
+      setMapCenter({ lat: c.lat, lon: c.lng });
+      setMapZoom(map.getZoom());
     });
 
     mapRef.current = map;
     return () => {
       map.remove();
       mapRef.current = null;
+      basemapLayerRef.current = null;
+      labelLayersRef.current = [];
+      overlayLayersRef.current = {};
+      swipeLayerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [engine]);
 
-  // Basemap switcher
+  // Basemap switcher (Esri Clarity Satellite default + NAIP CIR/NDVI + Esri Wayback)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     if (basemapLayerRef.current) {
       map.removeLayer(basemapLayerRef.current);
+      basemapLayerRef.current = null;
     }
 
-    const configs: Record<BasemapId, { url: string; attribution: string; maxZoom: number }> = {
-      'usgs-imagery': {
-        url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
-        attribution: 'Imagery © USGS National Map',
-        maxZoom: 16,
-      },
-      'usgs-topo': {
-        url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',
-        attribution: 'Topo © USGS National Map',
-        maxZoom: 16,
-      },
-      'esri-imagery': {
-        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        attribution: 'Tiles © Esri, USDA, USGS',
-        maxZoom: 19,
-      },
-      osm: {
-        url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-        attribution: '© OpenStreetMap contributors',
-        maxZoom: 19,
-      },
-    };
-    const cfg = configs[basemap];
-    const layer = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: cfg.maxZoom });
+    let layer: L.Layer;
+    switch (basemap) {
+      case 'esri-clarity':
+        layer = L.tileLayer('https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Imagery © Esri World Imagery Clarity',
+          maxZoom: 19,
+        });
+        break;
+      case 'esri-imagery':
+        layer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Imagery © Esri, USDA, USGS',
+          maxZoom: 19,
+        });
+        break;
+      case 'naip-natural':
+        layer = createArcGisImageOverlay('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer', {
+          renderingRule: { rasterFunction: 'NaturalColor' },
+          opacity: 1,
+          format: 'jpg',
+          attribution: 'NAIP Plus 0.6m © USGS',
+        });
+        break;
+      case 'naip-cir':
+        layer = createArcGisImageOverlay('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer', {
+          renderingRule: { rasterFunction: 'FalseColorComposite' },
+          opacity: 1,
+          format: 'jpg',
+          attribution: 'NAIP Color-IR © USGS',
+        });
+        break;
+      case 'naip-ndvi':
+        layer = createArcGisImageOverlay('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer', {
+          renderingRule: { rasterFunction: 'NDVI_Color' },
+          opacity: 1,
+          format: 'png32',
+          attribution: 'NAIP NDVI © USGS',
+        });
+        break;
+      case 'wayback-winter-2026':
+        layer = L.tileLayer(WAYBACK_VINTAGES.winter2026.url, { attribution: 'Esri Wayback (Feb 2026)', maxZoom: 19 });
+        break;
+      case 'wayback-summer-2026':
+        layer = L.tileLayer(WAYBACK_VINTAGES.summer2026.url, { attribution: 'Esri Wayback (Aug 2026)', maxZoom: 19 });
+        break;
+      case 'wayback-historic-2014':
+        layer = L.tileLayer(WAYBACK_VINTAGES.historic2014.url, { attribution: 'Esri Wayback (Feb 2014)', maxZoom: 19 });
+        break;
+      case 'usgs-topo':
+        layer = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Topo © USGS National Map',
+          maxZoom: 16,
+        });
+        break;
+      default:
+        layer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '© OpenStreetMap contributors',
+          maxZoom: 19,
+        });
+    }
     layer.addTo(map);
-    layer.bringToBack();
+    if ('bringToBack' in layer && typeof (layer as L.TileLayer).bringToBack === 'function') {
+      (layer as L.TileLayer).bringToBack();
+    }
     basemapLayerRef.current = layer;
-  }, [basemap]);
+  }, [basemap, engine]);
+
+  // Hybrid Reference Labels (roads + boundaries + places over satellite)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    for (const l of labelLayersRef.current) map.removeLayer(l);
+    labelLayersRef.current = [];
+
+    if (overlays.hybridLabels && basemap !== 'usgs-topo' && basemap !== 'osm') {
+      const roads = L.tileLayer(
+        'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+        { opacity: 0.72, maxZoom: 19, zIndex: 350 },
+      ).addTo(map);
+      const places = L.tileLayer(
+        'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        { opacity: 0.9, maxZoom: 19, zIndex: 351 },
+      ).addTo(map);
+      labelLayersRef.current = [roads, places];
+    }
+  }, [overlays.hybridLabels, basemap, engine]);
+
+  // Split-Screen Swipe Compare Layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (swipeLayerRef.current) {
+      map.removeLayer(swipeLayerRef.current);
+      swipeLayerRef.current = null;
+    }
+    if (swipeLayer === 'off') return;
+
+    const swipePane = map.getPane('swipePane');
+    let layer: L.Layer;
+    if (swipeLayer === 'hillshade') {
+      layer = createArcGisImageOverlay('https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer', {
+        renderingRule: { rasterFunction: 'Hillshade Multidirectional' },
+        opacity: 1,
+        format: 'png32',
+        attribution: 'Swipe: 3DEP Hillshade',
+      });
+    } else if (swipeLayer === 'naip-cir') {
+      layer = createArcGisImageOverlay('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer', {
+        renderingRule: { rasterFunction: 'FalseColorComposite' },
+        opacity: 1,
+        format: 'jpg',
+      });
+    } else if (swipeLayer === 'naip-ndvi') {
+      layer = createArcGisImageOverlay('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer', {
+        renderingRule: { rasterFunction: 'NDVI_Color' },
+        opacity: 1,
+        format: 'png32',
+      });
+    } else {
+      layer = L.tileLayer(WAYBACK_VINTAGES.historic2014.url, { maxZoom: 19 });
+    }
+    // Place inside swipePane so CSS clip-path cleanly peels it horizontally
+    if ('options' in layer && (layer as L.TileLayer).options) {
+      (layer as L.TileLayer).options.pane = 'swipePane';
+    }
+    layer.addTo(map);
+    if (swipePane) {
+      swipePane.style.clipPath = `inset(0 0 0 ${swipePct}%)`;
+    }
+    swipeLayerRef.current = layer;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [swipeLayer, engine]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const swipePane = map.getPane('swipePane');
+    if (swipePane) {
+      swipePane.style.clipPath = swipeLayer === 'off' ? '' : `inset(0 0 0 ${swipePct}%)`;
+    }
+  }, [swipePct, swipeLayer]);
 
   // Dynamic ArcGIS & WMS Overlays
   useEffect(() => {
@@ -313,7 +480,7 @@ export function MapWorkspace({
         (existing as L.TileLayer).setOpacity(opacities[key] ?? 0.7);
       }
     }
-  }, [overlays, opacities]);
+  }, [overlays, opacities, engine]);
 
   // Choctaw Reservation Boundary
   useEffect(() => {
@@ -324,19 +491,18 @@ export function MapWorkspace({
       boundaryLayerRef.current = null;
     }
     if (boundaryGeoJson && overlays.boundary) {
-      const layer = L.geoJSON(boundaryGeoJson as GeoJSON.GeoJsonObject, {
+      boundaryLayerRef.current = L.geoJSON(boundaryGeoJson as GeoJSON.GeoJsonObject, {
         style: {
-          color: '#1f4e3d',
+          color: '#24a876',
           weight: 2.5,
           dashArray: '7,5',
-          fillColor: '#1f4e3d',
-          fillOpacity: 0.04,
+          fillColor: '#0d6e4c',
+          fillOpacity: 0.05,
         },
         interactive: false,
       }).addTo(map);
-      boundaryLayerRef.current = layer;
     }
-  }, [boundaryGeoJson, overlays.boundary]);
+  }, [boundaryGeoJson, overlays.boundary, engine]);
 
   // Saved Candidate Parcels Layer
   useEffect(() => {
@@ -346,10 +512,10 @@ export function MapWorkspace({
     if (!overlays.parcels) return;
 
     for (const p of parcels) {
-      const color = p.compositeScore >= 80 ? '#1f6b48' : p.compositeScore >= 65 ? '#255f7d' : '#9e4a2c';
+      const color = p.compositeScore >= 80 ? '#0d6e4c' : p.compositeScore >= 65 ? '#0e6d94' : '#c46d1b';
       if (p.boundary) {
         const poly = L.geoJSON(p.boundary as GeoJSON.GeoJsonObject, {
-          style: { color, weight: 2.2, fillColor: color, fillOpacity: 0.22 },
+          style: { color, weight: 2.4, fillColor: color, fillOpacity: 0.24 },
         });
         poly.bindPopup(
           `<strong>${p.name}</strong><br/>${p.county} County · ${p.acreage.toFixed(1)} ac<br/>Score: <b>${p.compositeScore}/100</b> (${p.status})`,
@@ -370,9 +536,9 @@ export function MapWorkspace({
       });
       marker.addTo(grp);
     }
-  }, [parcels, overlays.parcels, onOpenParcelDossier]);
+  }, [parcels, overlays.parcels, onOpenParcelDossier, engine]);
 
-  // Active Screened Target Reticle & Polygon
+  // Active Target Reticle & Polygon
   useEffect(() => {
     const grp = markerGroupRef.current;
     if (!grp) return;
@@ -381,7 +547,7 @@ export function MapWorkspace({
 
     if ('polygon' in screeningResult && screeningResult.polygon) {
       L.geoJSON(screeningResult.polygon as GeoJSON.GeoJsonObject, {
-        style: { color: '#9e4a2c', weight: 2.5, fillColor: '#9e4a2c', fillOpacity: 0.16, dashArray: '4,4' },
+        style: { color: '#c46d1b', weight: 2.5, fillColor: '#c46d1b', fillOpacity: 0.16, dashArray: '4,4' },
         interactive: false,
       }).addTo(grp);
     }
@@ -389,7 +555,7 @@ export function MapWorkspace({
       icon: createTargetReticleIcon(),
       interactive: false,
     }).addTo(grp);
-  }, [screeningResult]);
+  }, [screeningResult, engine]);
 
   // Live GBIF Occurrences Layer
   useEffect(() => {
@@ -399,24 +565,22 @@ export function MapWorkspace({
     if (!overlays.gbif) return;
 
     const meta = CHOCTAW_CULTURAL_SPECIES.find((s) => s.scientificName.toLowerCase() === gbifSpecies.toLowerCase());
-    const pinColor = meta?.markerColor ?? '#1F5E45';
+    const pinColor = meta?.markerColor ?? '#0d6e4c';
     for (const r of gbifRecords) {
-      const m = L.circleMarker([r.lat, r.lon], {
+      L.circleMarker([r.lat, r.lon], {
         radius: 6,
         fillColor: pinColor,
         color: '#ffffff',
         weight: 1.5,
-        fillOpacity: 0.88,
-      });
-      m.bindPopup(
-        `<strong>${r.commonName ?? r.scientificName}</strong><br/><em>${r.scientificName}</em><br/>` +
-          `${r.locality ?? r.county ?? 'SE Oklahoma'}<br/>` +
-          `Date: ${r.eventDate ? r.eventDate.slice(0, 10) : 'Unknown'}<br/>` +
-          `Source: ${r.basisOfRecord ?? 'GBIF'}`,
-      );
-      m.addTo(grp);
+        fillOpacity: 0.9,
+      })
+        .bindPopup(
+          `<strong>${r.commonName ?? r.scientificName}</strong><br/><em>${r.scientificName}</em><br/>` +
+            `${r.locality ?? r.county ?? 'SE Oklahoma'}<br/>Date: ${r.eventDate ? r.eventDate.slice(0, 10) : 'Unknown'}`,
+        )
+        .addTo(grp);
     }
-  }, [gbifRecords, gbifSpecies, overlays.gbif]);
+  }, [gbifRecords, gbifSpecies, overlays.gbif, engine]);
 
   // Draw Polygon Preview
   useEffect(() => {
@@ -427,20 +591,38 @@ export function MapWorkspace({
 
     const latLngs = drawPoints.map(([lon, lat]) => [lat, lon] as [number, number]);
     for (const ll of latLngs) {
-      L.circleMarker(ll, { radius: 5, fillColor: '#9e4a2c', color: '#fff', weight: 2, fillOpacity: 1 }).addTo(grp);
+      L.circleMarker(ll, { radius: 5, fillColor: '#c46d1b', color: '#fff', weight: 2, fillOpacity: 1 }).addTo(grp);
     }
     if (latLngs.length >= 2) {
-      L.polygon(latLngs, { color: '#9e4a2c', weight: 2, fillColor: '#9e4a2c', fillOpacity: 0.14 }).addTo(grp);
+      L.polygon(latLngs, { color: '#c46d1b', weight: 2, fillColor: '#c46d1b', fillOpacity: 0.16 }).addTo(grp);
     }
-  }, [drawPoints]);
+  }, [drawPoints, engine]);
+
+  // Distance & Riparian Buffer Measure Preview
+  useEffect(() => {
+    const grp = measureGroupRef.current;
+    if (!grp) return;
+    grp.clearLayers();
+    if (measurePoints.length === 0) return;
+
+    const latLngs = measurePoints.map(([lon, lat]) => [lat, lon] as [number, number]);
+    for (const ll of latLngs) {
+      L.circleMarker(ll, { radius: 5, fillColor: '#0e6d94', color: '#fff', weight: 2, fillOpacity: 1 }).addTo(grp);
+    }
+    if (latLngs.length >= 2) {
+      L.polyline(latLngs, { color: '#38a3cf', weight: 3, dashArray: '6,5' }).addTo(grp);
+    }
+  }, [measurePoints, engine]);
 
   // Quick Jump Pan/Zoom
   useEffect(() => {
-    if (!focusTarget || !mapRef.current) return;
-    mapRef.current.flyTo([focusTarget.lat, focusTarget.lon], focusTarget.zoom, { duration: 0.7 });
-    if (focusTarget.preset) {
-      applyPreset(focusTarget.preset);
+    if (!focusTarget) return;
+    setMapCenter({ lat: focusTarget.lat, lon: focusTarget.lon });
+    setMapZoom(focusTarget.zoom);
+    if (mapRef.current) {
+      mapRef.current.flyTo([focusTarget.lat, focusTarget.lon], focusTarget.zoom, { duration: 0.7 });
     }
+    if (focusTarget.preset) applyPreset(focusTarget.preset);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTarget?.nonce]);
 
@@ -449,11 +631,51 @@ export function MapWorkspace({
       onAnnounce('Click at least 3 corners on the map before finishing a tract polygon.');
       return;
     }
-    const ring = [...drawPoints, drawPoints[0]];
-    const polygon: GeoJsonPolygon = { type: 'Polygon', coordinates: [ring] };
+    const polygon: GeoJsonPolygon = { type: 'Polygon', coordinates: [[...drawPoints, drawPoints[0]]] };
     setDrawPoints([]);
     setMode('point');
     onPolygonCompleted(polygon);
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) return;
+
+    // Try lat, lon coordinates first
+    const coordMatch = q.match(/^(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$/);
+    if (coordMatch) {
+      const lat = Number(coordMatch[1]);
+      const lon = Number(coordMatch[2]);
+      if (isValidFiniteCoord(lat, lon) && isWithinOklahomaBounds(lat, lon)) {
+        setMapCenter({ lat, lon });
+        setMapZoom(14);
+        mapRef.current?.flyTo([lat, lon], 14, { duration: 0.6 });
+        onPointSelected(lat, lon);
+        return;
+      }
+      onAnnounce('Coordinates must be within Oklahoma (33.4–37.1°N, 103.1–94.3°W).');
+      return;
+    }
+
+    const ql = q.toLowerCase();
+    const lm = LANDMARK_PRESETS.find((l) => l.name.toLowerCase().includes(ql) || l.region.toLowerCase().includes(ql));
+    if (lm) {
+      setMapCenter({ lat: lm.center.lat, lon: lm.center.lon });
+      setMapZoom(lm.zoom);
+      mapRef.current?.flyTo([lm.center.lat, lm.center.lon], lm.zoom, { duration: 0.6 });
+      onPointSelected(lm.center.lat, lm.center.lon);
+      return;
+    }
+    const county = CHOCTAW_COUNTIES.find((c) => c.name.toLowerCase().includes(ql) || c.seat.toLowerCase().includes(ql));
+    if (county) {
+      setMapCenter({ lat: county.center.lat, lon: county.center.lon });
+      setMapZoom(11);
+      mapRef.current?.flyTo([county.center.lat, county.center.lon], 11, { duration: 0.6 });
+      onAnnounce(`Centered map on ${county.name} County.`);
+      return;
+    }
+    onAnnounce('No matching county, corridor, or Oklahoma lat,lon found.');
   };
 
   const handleGeoJsonUpload = async (file: File | null) => {
@@ -467,21 +689,18 @@ export function MapWorkspace({
         features?: { geometry?: GeoJsonPolygon }[];
       };
       let poly: GeoJsonPolygon | null = null;
-      if (json.type === 'Polygon' && Array.isArray(json.coordinates)) {
-        poly = { type: 'Polygon', coordinates: json.coordinates };
-      } else if (json.type === 'Feature' && json.geometry?.type === 'Polygon') {
-        poly = json.geometry;
-      } else if (json.type === 'FeatureCollection' && json.features?.[0]?.geometry?.type === 'Polygon') {
-        poly = json.features[0].geometry;
-      }
+      if (json.type === 'Polygon' && Array.isArray(json.coordinates)) poly = { type: 'Polygon', coordinates: json.coordinates };
+      else if (json.type === 'Feature' && json.geometry?.type === 'Polygon') poly = json.geometry;
+      else if (json.type === 'FeatureCollection' && json.features?.[0]?.geometry?.type === 'Polygon') poly = json.features[0].geometry;
       if (!poly) {
         onAnnounce('GeoJSON file did not contain a supported Polygon geometry.');
         return;
       }
-      const ring = poly.coordinates[0];
-      if (ring.length > 0 && mapRef.current) {
-        const bounds = L.latLngBounds(ring.map(([lon, lat]) => [lat, lon] as [number, number]));
-        mapRef.current.fitBounds(bounds, { padding: [50, 50] });
+      if (poly.coordinates[0].length > 0 && mapRef.current) {
+        mapRef.current.fitBounds(
+          L.latLngBounds(poly.coordinates[0].map(([lon, lat]) => [lat, lon] as [number, number])),
+          { padding: [50, 50] },
+        );
       }
       onPolygonCompleted(poly);
     } catch {
@@ -489,16 +708,70 @@ export function MapWorkspace({
     }
   };
 
+  const handleSwipeDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    const pane = mapPaneRef.current;
+    if (!pane) return;
+    const onMove = (mv: PointerEvent) => {
+      const r = pane.getBoundingClientRect();
+      const pct = Math.max(8, Math.min(92, ((mv.clientX - r.left) / r.width) * 100));
+      setSwipePct(pct);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const draftAcres =
     drawPoints.length >= 3
       ? polygonAreaAcres({ type: 'Polygon', coordinates: [[...drawPoints, drawPoints[0]]] })
       : 0;
 
-  return (
-    <div className="map-pane">
-      <div ref={mapElRef} className="map-container" aria-label="Interactive Choctaw Nation GIS Map" />
+  let measureDistM = 0;
+  for (let i = 1; i < measurePoints.length; i++) {
+    measureDistM += haversineDistanceM(
+      { lon: measurePoints[i - 1][0], lat: measurePoints[i - 1][1] },
+      { lon: measurePoints[i][0], lat: measurePoints[i][1] },
+    );
+  }
+  const measureDistFt = measureDistM * 3.28084;
+  const rivercaneBufferAcres = (measureDistFt * 50) / 43560; // 50-ft nitrogen-absorbing riparian buffer
 
-      {/* Floating Map Mode & Import Toolbar */}
+  return (
+    <div ref={mapPaneRef} className="map-pane">
+      {engine === 'google' && GOOGLE_MAPS_API_KEY ? (
+        <GoogleMapEngine
+          apiKey={GOOGLE_MAPS_API_KEY}
+          center={mapCenter}
+          zoom={mapZoom}
+          boundaryGeoJson={boundaryGeoJson}
+          parcels={parcels}
+          screeningResult={screeningResult}
+          onPointSelected={onPointSelected}
+          onOpenParcelDossier={onOpenParcelDossier}
+        />
+      ) : (
+        <div ref={mapElRef} className="map-container" aria-label="Interactive Choctaw Nation Satellite GIS Map" />
+      )}
+
+      {/* Draggable Split-Screen Swipe Handle */}
+      {engine === 'leaflet' && swipeLayer !== 'off' && (
+        <div className="swipe-handle" style={{ left: `${swipePct}%` }}>
+          <button
+            type="button"
+            className="swipe-knob"
+            aria-label="Drag to compare satellite and overlay layer"
+            onPointerDown={handleSwipeDrag}
+          >
+            <Columns2 size={15} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* Floating Toolbar */}
       <div className="map-toolbar">
         <div className="map-tool-group" role="group" aria-label="Screening tools">
           <button
@@ -508,10 +781,11 @@ export function MapWorkspace({
             onClick={() => {
               setMode('point');
               setDrawPoints([]);
+              setMeasurePoints([]);
             }}
           >
             <Crosshair size={14} aria-hidden="true" />
-            <span>Screen Point</span>
+            <span>Screen</span>
           </button>
           <button
             type="button"
@@ -520,16 +794,45 @@ export function MapWorkspace({
             onClick={() => {
               setMode('draw');
               setDrawPoints([]);
+              setMeasurePoints([]);
             }}
           >
             <Pentagon size={14} aria-hidden="true" />
             <span>Draw Tract</span>
           </button>
+          <button
+            type="button"
+            className="tool-btn"
+            aria-pressed={mode === 'measure'}
+            onClick={() => {
+              setMode('measure');
+              setDrawPoints([]);
+              setMeasurePoints([]);
+            }}
+          >
+            <Ruler size={14} aria-hidden="true" />
+            <span>Measure</span>
+          </button>
         </div>
 
-        <label className="map-tool-group" style={{ cursor: 'pointer', padding: '4px 10px', fontSize: 12, fontWeight: 600 }}>
-          <Upload size={14} aria-hidden="true" />
-          <span>Import GeoJSON</span>
+        <form className="map-search-form" onSubmit={handleSearchSubmit}>
+          <Search size={13} aria-hidden="true" style={{ color: 'var(--ink-muted)' }} />
+          <label htmlFor="map-coord-search" className="visually-hidden">
+            Search lat, lon or county/corridor
+          </label>
+          <input
+            id="map-coord-search"
+            className="map-search-input"
+            type="search"
+            placeholder="lat, lon or county…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </form>
+
+        <label className="map-tool-group" style={{ cursor: 'pointer', padding: '4px 9px', fontSize: 12, fontWeight: 700 }}>
+          <Upload size={13} aria-hidden="true" />
+          <span>GeoJSON</span>
           <input
             type="file"
             accept=".geojson,.json,application/geo+json,application/json"
@@ -540,181 +843,271 @@ export function MapWorkspace({
             }}
           />
         </label>
+
+        <div className="map-tool-group" role="group" aria-label="Satellite engine">
+          <button
+            type="button"
+            className="tool-btn"
+            aria-pressed={engine === 'leaflet'}
+            onClick={() => {
+              setEngine('leaflet');
+              setGoogleNotice(false);
+            }}
+          >
+            <Layers size={13} aria-hidden="true" />
+            <span>Esri</span>
+          </button>
+          <button
+            type="button"
+            className="tool-btn"
+            aria-pressed={engine === 'google'}
+            onClick={() => {
+              if (GOOGLE_MAPS_API_KEY) {
+                setEngine('google');
+                setSwipeLayer('off');
+                setGoogleNotice(false);
+              } else {
+                setGoogleNotice((v) => !v);
+              }
+            }}
+          >
+            <Globe size={13} aria-hidden="true" />
+            <span>Google</span>
+          </button>
+        </div>
       </div>
+
+      {googleNotice && !GOOGLE_MAPS_API_KEY && (
+        <div className="map-hint-banner" role="status" style={{ maxWidth: 440 }}>
+          <span>
+            To enable Google Maps Satellite/Hybrid, add <code>VITE_GOOGLE_MAPS_API_KEY</code> (free Demo Key at{' '}
+            <a
+              href="https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentskills_v1"
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: '#7ee0b8' }}
+            >
+              mapsplatform.google.com/maps-demo-key
+            </a>
+            ). Using crisp Esri Clarity sub-meter satellite right now.
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => setGoogleNotice(false)}>
+            OK
+          </button>
+        </div>
+      )}
 
       {mode === 'draw' && (
         <div className="map-hint-banner" role="status">
           <span>
-            Click tract corners ({drawPoints.length} pts
-            {draftAcres > 0 ? ` · ~${draftAcres.toFixed(1)} ac` : ''})
+            Click tract corners ({drawPoints.length} pts{draftAcres > 0 ? ` · ~${draftAcres.toFixed(1)} ac` : ''})
           </span>
           <button type="button" className="btn btn-sm btn-earth" disabled={drawPoints.length < 3} onClick={finishPolygon}>
             <Check size={13} aria-hidden="true" />
             <span>Screen Tract</span>
           </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              setDrawPoints([]);
-              setMode('point');
-            }}
-          >
+          <button type="button" className="btn btn-sm" onClick={() => { setDrawPoints([]); setMode('point'); }}>
             <Trash2 size={13} aria-hidden="true" />
             <span>Cancel</span>
           </button>
         </div>
       )}
 
-      {/* Collapsible Layer Control & Preset Dock */}
-      <div className="layer-dock">
-        <button
-          type="button"
-          className="layer-dock-toggle"
-          aria-expanded={dockOpen}
-          onClick={() => setDockOpen((v) => !v)}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Layers size={14} aria-hidden="true" />
-            <span>GIS Layers &amp; Presets</span>
+      {mode === 'measure' && (
+        <div className="map-hint-banner" role="status">
+          <span className="mono">
+            {measurePoints.length} pts · {Math.round(measureDistFt).toLocaleString()} ft ({(measureDistM / 1609.34).toFixed(2)} mi)
+            {measureDistM > 0 ? ` · 50-ft cane buffer ≈ ${rivercaneBufferAcres.toFixed(2)} ac` : ''}
           </span>
-          {dockOpen ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronUp size={15} aria-hidden="true" />}
-        </button>
+          <button type="button" className="btn btn-sm" onClick={() => setMeasurePoints([])}>
+            Clear
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => { setMeasurePoints([]); setMode('point'); }}>
+            Done
+          </button>
+        </div>
+      )}
 
-        {dockOpen && (
-          <div className="layer-dock-body">
-            <div>
-              <div className="layer-section-label">Screening Presets</div>
-              <div className="preset-row">
-                <button
-                  type="button"
-                  className="preset-btn"
-                  aria-pressed={activePreset === 'rivercane'}
-                  onClick={() => applyPreset('rivercane')}
+      {/* Split-Screen Swipe Compare Selector */}
+      {engine === 'leaflet' && (
+        <div className="swipe-controls-bar" role="group" aria-label="Split-screen swipe compare">
+          <Columns2 size={14} aria-hidden="true" style={{ color: 'var(--accent-forest)' }} />
+          <label htmlFor="swipe-layer-select" style={{ fontWeight: 700, fontSize: 11.5 }}>
+            Swipe:
+          </label>
+          <select
+            id="swipe-layer-select"
+            value={swipeLayer}
+            onChange={(e) => setSwipeLayer(e.target.value as SwipeLayerId)}
+            style={{ height: 26, borderRadius: 5, border: '1px solid var(--border-strong)', background: 'var(--bg-surface-elevated)', fontSize: 11.5, padding: '0 6px' }}
+          >
+            <option value="off">Off</option>
+            <option value="hillshade">3DEP LiDAR Hillshade</option>
+            <option value="naip-cir">NAIP Color-Infrared (CIR)</option>
+            <option value="naip-ndvi">NAIP Live NDVI</option>
+            <option value="wayback-2014">Wayback Feb 2014 (Leaf-Off)</option>
+          </select>
+        </div>
+      )}
+
+      {/* Collapsible Layer Control & Preset Dock */}
+      {engine === 'leaflet' && (
+        <div className="layer-dock">
+          <button
+            type="button"
+            className="layer-dock-toggle"
+            aria-expanded={dockOpen}
+            onClick={() => setDockOpen((v) => !v)}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Layers size={14} aria-hidden="true" />
+              <span>Imagery, LiDAR &amp; GIS Layers</span>
+            </span>
+            {dockOpen ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronUp size={15} aria-hidden="true" />}
+          </button>
+
+          {dockOpen && (
+            <div className="layer-dock-body">
+              <div>
+                <div className="layer-section-label">Screening Presets</div>
+                <div className="preset-row">
+                  <button type="button" className="preset-btn" aria-pressed={activePreset === 'rivercane'} onClick={() => applyPreset('rivercane')}>
+                    Rivercane
+                  </button>
+                  <button type="button" className="preset-btn" aria-pressed={activePreset === 'lidar'} onClick={() => applyPreset('lidar')}>
+                    LiDAR Relief
+                  </button>
+                  <button type="button" className="preset-btn" aria-pressed={activePreset === 'terrain'} onClick={() => applyPreset('terrain')}>
+                    NAIP CIR
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="basemap-select" className="layer-section-label" style={{ display: 'block' }}>
+                  Satellite / Spectral / Historical Basemap
+                </label>
+                <select
+                  id="basemap-select"
+                  value={basemap}
+                  onChange={(e) => setBasemap(e.target.value as BasemapId)}
+                  style={{ width: '100%', height: 30, borderRadius: 6, border: '1px solid var(--border-strong)', background: 'var(--bg-surface-elevated)', padding: '0 8px', fontSize: 12 }}
                 >
-                  Rivercane
-                </button>
-                <button
-                  type="button"
-                  className="preset-btn"
-                  aria-pressed={activePreset === 'lidar'}
-                  onClick={() => applyPreset('lidar')}
-                >
-                  LiDAR Relief
-                </button>
-                <button
-                  type="button"
-                  className="preset-btn"
-                  aria-pressed={activePreset === 'terrain'}
-                  onClick={() => applyPreset('terrain')}
-                >
-                  Terrain/Soil
-                </button>
+                  <optgroup label="High-Res Satellite (Default)">
+                    <option value="esri-clarity">Esri Clarity Satellite (Sub-Meter)</option>
+                    <option value="esri-imagery">Esri World Imagery</option>
+                  </optgroup>
+                  <optgroup label="USGS NAIP Plus (0.6m Aerial &amp; Spectral)">
+                    <option value="naip-natural">NAIP Natural Color (0.6m)</option>
+                    <option value="naip-cir">NAIP Color-Infrared (Vegetation = Red)</option>
+                    <option value="naip-ndvi">NAIP Live NDVI Density</option>
+                  </optgroup>
+                  <optgroup label="Esri Wayback (Leaf-Off / Time Machine)">
+                    <option value="wayback-winter-2026">Winter Leaf-Off (Feb 2026)</option>
+                    <option value="wayback-summer-2026">Summer Leaf-On (Aug 2026)</option>
+                    <option value="wayback-historic-2014">Historical Leaf-Off (Feb 2014)</option>
+                  </optgroup>
+                  <optgroup label="Cartographic Reference">
+                    <option value="usgs-topo">USGS Topographic Map</option>
+                    <option value="osm">OpenStreetMap</option>
+                  </optgroup>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="layer-section-label">Overlays</div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={overlays.hybridLabels}
+                    onChange={(e) => setOverlays((prev) => ({ ...prev, hybridLabels: e.target.checked }))}
+                  />
+                  <span>Hybrid Roads, Towns &amp; Borders Labels</span>
+                </label>
+                {(
+                  [
+                    ['hillshade', '3DEP LiDAR Multidirectional Hillshade'],
+                    ['slope', '3DEP Bare-Earth Slope Map'],
+                    ['contours', '3DEP 5-ft Contours'],
+                    ['nhd', 'USGS NHD Hydrography'],
+                    ['nwi', 'USFWS NWI Wetlands'],
+                    ['ssurgo', 'USDA SSURGO Soils (WMS)'],
+                    ['nlcd', 'NLCD 2021 Land Cover (WMS)'],
+                    ['plss', 'BLM PLSS Sections (Zoom ≥10)'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <div key={key} className="layer-row">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={overlays[key]}
+                        onChange={(e) => setOverlays((prev) => ({ ...prev, [key]: e.target.checked }))}
+                      />
+                      <span>{label}</span>
+                    </label>
+                    {overlays[key] && (
+                      <div className="layer-opacity-row">
+                        <span>Opacity</span>
+                        <input
+                          type="range"
+                          aria-label={`${label} opacity`}
+                          min={0.15}
+                          max={1}
+                          step={0.05}
+                          value={opacities[key] ?? 0.7}
+                          onChange={(e) => setOpacities((prev) => ({ ...prev, [key]: Number(e.target.value) }))}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+                <div className="layer-section-label">Vectors &amp; Occurrences</div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={overlays.boundary}
+                    onChange={(e) => setOverlays((prev) => ({ ...prev, boundary: e.target.checked }))}
+                  />
+                  <span>Choctaw Nation Reservation (OTSA)</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={overlays.parcels}
+                    onChange={(e) => setOverlays((prev) => ({ ...prev, parcels: e.target.checked }))}
+                  />
+                  <span>Pipeline Candidate Tracts ({parcels.length})</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={overlays.gbif}
+                    onChange={(e) => setOverlays((prev) => ({ ...prev, gbif: e.target.checked }))}
+                  />
+                  <span>Live GBIF Flora Pins ({gbifRecords.length})</span>
+                </label>
+                {overlays.gbif && (
+                  <select
+                    aria-label="GBIF cultural plant species"
+                    value={gbifSpecies}
+                    onChange={(e) => onGbifSpeciesChange(e.target.value)}
+                    style={{ width: '100%', height: 28, borderRadius: 6, border: '1px solid var(--border-strong)', background: 'var(--bg-surface-elevated)', padding: '0 6px', fontSize: 11.5 }}
+                  >
+                    {CHOCTAW_CULTURAL_SPECIES.map((s) => (
+                      <option key={s.id} value={s.scientificName}>
+                        {s.commonName} ({s.scientificName})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
-
-            <div>
-              <label htmlFor="basemap-select" className="layer-section-label" style={{ display: 'block' }}>
-                Basemap
-              </label>
-              <select
-                id="basemap-select"
-                value={basemap}
-                onChange={(e) => setBasemap(e.target.value as BasemapId)}
-                style={{ width: '100%', height: 30, borderRadius: 6, border: '1px solid var(--border-strong)', padding: '0 8px', fontSize: 12 }}
-              >
-                <option value="usgs-imagery">USGS National Map Imagery</option>
-                <option value="usgs-topo">USGS Topographic Map</option>
-                <option value="esri-imagery">Esri World Imagery (High-Zoom)</option>
-                <option value="osm">OpenStreetMap</option>
-              </select>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div className="layer-section-label">Federal Remote-Sensing Overlays</div>
-              {(
-                [
-                  ['hillshade', '3DEP LiDAR Multidirectional Hillshade'],
-                  ['slope', '3DEP Bare-Earth Slope Map'],
-                  ['contours', '3DEP 5-ft Contours'],
-                  ['nhd', 'USGS NHD Hydrography'],
-                  ['nwi', 'USFWS NWI Wetlands'],
-                  ['ssurgo', 'USDA SSURGO Soils (WMS)'],
-                  ['nlcd', 'NLCD 2021 Land Cover (WMS)'],
-                  ['plss', 'BLM PLSS Sections (Zoom ≥10)'],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key} className="layer-row">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={overlays[key]}
-                      onChange={(e) => setOverlays((prev) => ({ ...prev, [key]: e.target.checked }))}
-                    />
-                    <span>{label}</span>
-                  </label>
-                  {overlays[key] && (
-                    <div className="layer-opacity-row">
-                      <span>Opacity</span>
-                      <input
-                        type="range"
-                        aria-label={`${label} opacity`}
-                        min={0.15}
-                        max={1}
-                        step={0.05}
-                        value={opacities[key] ?? 0.7}
-                        onChange={(e) => setOpacities((prev) => ({ ...prev, [key]: Number(e.target.value) }))}
-                      />
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
-              <div className="layer-section-label">Vectors &amp; Occurrences</div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={overlays.boundary}
-                  onChange={(e) => setOverlays((prev) => ({ ...prev, boundary: e.target.checked }))}
-                />
-                <span>Choctaw Nation Reservation (OTSA)</span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={overlays.parcels}
-                  onChange={(e) => setOverlays((prev) => ({ ...prev, parcels: e.target.checked }))}
-                />
-                <span>Pipeline Candidate Tracts ({parcels.length})</span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={overlays.gbif}
-                  onChange={(e) => setOverlays((prev) => ({ ...prev, gbif: e.target.checked }))}
-                />
-                <span>Live GBIF Flora Pins ({gbifRecords.length})</span>
-              </label>
-              {overlays.gbif && (
-                <select
-                  aria-label="GBIF cultural plant species"
-                  value={gbifSpecies}
-                  onChange={(e) => onGbifSpeciesChange(e.target.value)}
-                  style={{ width: '100%', height: 28, borderRadius: 6, border: '1px solid var(--border-strong)', padding: '0 6px', fontSize: 11.5 }}
-                >
-                  {CHOCTAW_CULTURAL_SPECIES.map((s) => (
-                    <option key={s.id} value={s.scientificName}>
-                      {s.commonName} ({s.scientificName})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

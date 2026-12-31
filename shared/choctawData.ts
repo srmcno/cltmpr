@@ -5,6 +5,7 @@ import type {
   GeoJsonFeatureCollection,
   GrantProgram,
   LandmarkPreset,
+  LocalContextLabelMeta,
   ScoreWeights,
 } from './types.ts';
 
@@ -13,6 +14,70 @@ export const DEFAULT_SCORE_WEIGHTS: ScoreWeights = {
   cultural: 35,
   feasibility: 25,
 };
+
+/**
+ * Curated Esri World Imagery Wayback vintages (live verified).
+ * Winter leaf-off imagery reveals evergreen Giant Rivercane stands under deciduous hardwood canopy.
+ */
+export const WAYBACK_VINTAGES = {
+  winter2026: {
+    id: '64001',
+    label: 'Wayback Winter Leaf-Off (Feb 2026)',
+    url: 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/64001/{z}/{y}/{x}',
+  },
+  dec2026: {
+    id: '12718',
+    label: 'Wayback Late Fall/Winter (Dec 2026)',
+    url: 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/12718/{z}/{y}/{x}',
+  },
+  summer2026: {
+    id: '26334',
+    label: 'Wayback Summer Leaf-On (Aug 2026)',
+    url: 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/26334/{z}/{y}/{x}',
+  },
+  historic2014: {
+    id: '10',
+    label: 'Wayback Historical Leaf-Off (Feb 2014)',
+    url: 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/10/{z}/{y}/{x}',
+  },
+} as const;
+
+/**
+ * Local Contexts-inspired Traditional Knowledge (TK) & Biocultural (BC) Labels
+ * supporting Indigenous Data Sovereignty tagging on candidate parcels.
+ */
+export const LOCAL_CONTEXT_LABELS: LocalContextLabelMeta[] = [
+  {
+    id: 'tk-cs',
+    code: 'TK-CS',
+    name: 'Culturally Sensitive',
+    description: 'Restrict location access; consult Choctaw Nation THPO before sharing externally.',
+  },
+  {
+    id: 'tk-a',
+    code: 'TK-A',
+    name: 'TK Attribution',
+    description: 'Credit Choctaw Nation Traditional Ecological Knowledge holders and communities.',
+  },
+  {
+    id: 'tk-s',
+    code: 'TK-S',
+    name: 'Seasonal Stewardship',
+    description: 'Associated with seasonal harvesting, tending, or cultural calendar protocols.',
+  },
+  {
+    id: 'bc-p',
+    code: 'BC-P',
+    name: 'BC Provenance',
+    description: 'Tracks genetic/ecological provenance of native flora (e.g., rivercane germplasm).',
+  },
+  {
+    id: 'bc-oc',
+    code: 'BC-OC',
+    name: 'Open to Collaboration',
+    description: 'Suitable for co-stewardship outreach with USACE, USFS, or conservation trusts.',
+  },
+];
 
 /**
  * The 10.5 counties encompassing the Choctaw Nation of Oklahoma Reservation

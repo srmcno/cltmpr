@@ -1,48 +1,88 @@
 :root {
-  /* Archival Cartographic Palette */
-  --bg-canvas: #f5f2ea;
+  /* Modern Choctaw Pine & Clean Slate — Light Mode (Default) */
+  --bg-canvas: #f3f6f8;
   --bg-surface: #ffffff;
-  --bg-surface-muted: #ede8dc;
-  --bg-surface-elevated: #fcfbf7;
-  --ink-primary: #1f241f;
-  --ink-secondary: #4a5248;
-  --ink-muted: #697165;
-  --border-subtle: #dcd6c7;
-  --border-strong: #c2b9a4;
+  --bg-surface-muted: #e8eef2;
+  --bg-surface-elevated: #f9fbfc;
+  --header-bg: #0d231c;
+  --header-ink: #f4f8f6;
+  --header-muted: #b0c4bc;
+  --ink-primary: #122026;
+  --ink-secondary: #43555e;
+  --ink-muted: #667882;
+  --border-subtle: #dde4e8;
+  --border-strong: #c1cdd4;
 
-  /* Brand & Domain Accents */
-  --accent-forest: #1f4e3d;
-  --accent-forest-hover: #173b2e;
-  --accent-forest-soft: #e3eee9;
-  --accent-earth: #9e4a2c;
-  --accent-earth-soft: #f5e6df;
-  --accent-river: #255f7d;
-  --accent-river-soft: #e1eef4;
-  --accent-gold: #8c6a1f;
-  --accent-gold-soft: #f4edd9;
+  /* Harmonized Domain Accents */
+  --accent-forest: #0d6e4c;
+  --accent-forest-hover: #09563b;
+  --accent-forest-soft: #e6f4ee;
+  --accent-earth: #c46d1b;
+  --accent-earth-soft: #fdf0e1;
+  --accent-river: #0e6d94;
+  --accent-river-soft: #e2f1f8;
+  --accent-gold: #9a6b13;
+  --accent-gold-soft: #fbf3df;
 
   /* Semantic Status */
-  --status-ok: #1f6b48;
-  --status-ok-bg: #e3f2ea;
-  --status-warn: #8c5a13;
-  --status-warn-bg: #f8efd9;
-  --status-err: #9e2a2b;
-  --status-err-bg: #f9e3e3;
+  --status-ok: #0d7a4f;
+  --status-ok-bg: #e3f5ec;
+  --status-warn: #a65c12;
+  --status-warn-bg: #fef2e2;
+  --status-err: #c43434;
+  --status-err-bg: #fdeaea;
 
-  /* Typography */
-  --font-display: 'Fraunces', Georgia, serif;
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  /* Typography — Gill Sans Nova / MT with crisp Lato humanist fallback */
+  --font-display: 'Gill Sans Nova', 'Gill Sans MT', 'Gill Sans', 'Lato', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Gill Sans Nova', 'Gill Sans MT', 'Gill Sans', 'Lato', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
   /* Radius & Elevation */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --shadow-sm: 0 1px 2px rgba(31, 36, 31, 0.06);
-  --shadow-md: 0 6px 20px rgba(31, 36, 31, 0.09);
-  --shadow-lg: 0 14px 36px rgba(31, 36, 31, 0.14);
+  --shadow-sm: 0 1px 2px rgba(13, 35, 28, 0.06);
+  --shadow-md: 0 6px 20px rgba(13, 35, 28, 0.1);
+  --shadow-lg: 0 18px 44px rgba(13, 35, 28, 0.18);
 
   /* Layout */
-  --header-height: 64px;
-  --inspector-width: 440px;
+  --header-height: 62px;
+  --inspector-width: 452px;
+}
+
+:root[data-theme='dark'] {
+  /* Dark Satellite Mode — obsidian-slate chrome tuned for satellite & LiDAR inspection */
+  --bg-canvas: #0c1317;
+  --bg-surface: #131d23;
+  --bg-surface-muted: #1b2830;
+  --bg-surface-elevated: #17232a;
+  --header-bg: #08120f;
+  --header-ink: #eef5f2;
+  --header-muted: #8ea99e;
+  --ink-primary: #e8eef2;
+  --ink-secondary: #a8bac4;
+  --ink-muted: #7f95a1;
+  --border-subtle: #23323b;
+  --border-strong: #324652;
+
+  --accent-forest: #24a876;
+  --accent-forest-hover: #1d8f64;
+  --accent-forest-soft: rgba(36, 168, 118, 0.16);
+  --accent-earth: #e59342;
+  --accent-earth-soft: rgba(229, 147, 66, 0.16);
+  --accent-river: #38a3cf;
+  --accent-river-soft: rgba(56, 163, 207, 0.16);
+  --accent-gold: #d9a73e;
+  --accent-gold-soft: rgba(217, 167, 62, 0.16);
+
+  --status-ok: #34c789;
+  --status-ok-bg: rgba(52, 199, 137, 0.16);
+  --status-warn: #ebb252;
+  --status-warn-bg: rgba(235, 178, 82, 0.16);
+  --status-err: #f06a6a;
+  --status-err-bg: rgba(240, 106, 106, 0.16);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 18px 46px rgba(0, 0, 0, 0.5);
 }

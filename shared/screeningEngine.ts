@@ -10,6 +10,7 @@ import {
   samplePolygonInterior,
 } from './geometry.ts';
 import {
+  buildAcquisitionPlaybook,
   buildDueDiligenceFlags,
   classifyLandform,
   computeCompositeScore,
@@ -23,14 +24,18 @@ import type {
   BoundaryContext,
   Coordinates,
   DataSourceStatus,
+  FemaFloodSummary,
   GbifRecord,
   GeoJsonFeatureCollection,
   GeoJsonPolygon,
   HydrologySummary,
+  ImpairedWatersSummary,
   NearbyStream,
   NearbyWetland,
+  OilGasLiabilitySummary,
   ParcelScreeningResult,
   PlssLocation,
+  ProtectedCorridorSummary,
   SamplePointSummary,
   ScoreWeights,
   ScreeningResult,
@@ -766,7 +771,306 @@ async function fetchGbifNearby(lat: number, lon: number): Promise<{ data: GbifRe
 }
 
 /**
- * Main entry: screen a single lat/lon point across all 7 live federal/public geospatial APIs.
+ * 8. Oklahoma Corporation Commission (OCC) RBDMS Oil/Gas & Orphan Wells within ~1 km envelope.
+ */
+async function fetchOccWells(lat: number, lon: number): Promise<{ data: OilGasLiabilitySummary; status: DataSourceStatus }> {
+  const start = Date.now();
+  const dLat = 0.009; // ~1 km
+  const dLon = 0.011;
+  const geom = JSON.stringify({
+    xmin: lon - dLon,
+    ymin: lat - dLat,
+    xmax: lon + dLon,
+    ymax: lat + dLat,
+    spatialReference: { wkid: 4326 },
+  });
+  const params = new URLSearchParams({
+    geometry: geom,
+    geometryType: 'esriGeometryEnvelope',
+    inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'api,well_name,operator,wellstatus,welltype',
+    returnGeometry: 'false',
+    resultRecordCount: '50',
+    f: 'json',
+  });
+  const empty: OilGasLiabilitySummary = {
+    wellsWithin1km: 0,
+    activeWells: 0,
+    inactiveWells: 0,
+    orphanWells: 0,
+    pluggedWells: 0,
+    riskLevel: 'Clear',
+    nearestWells: [],
+  };
+
+  try {
+    const res = await fetchJsonWithTimeout<{
+      features?: { attributes?: Record<string, string | null> }[];
+    }>(
+      `https://gis.occ.ok.gov/server/rest/services/Hosted/RBDMS_WELLS/FeatureServer/2/query?${params.toString()}`,
+      undefined,
+      7000,
+    );
+    const feats = res.features ?? [];
+    let activeWells = 0;
+    let inactiveWells = 0;
+    let orphanWells = 0;
+    let pluggedWells = 0;
+    const nearestWells = feats.slice(0, 6).map((f) => {
+      const a = f.attributes ?? {};
+      const st = (a.wellstatus ?? 'UNKNOWN').toUpperCase();
+      return {
+        api: a.api ?? null,
+        wellName: a.well_name ?? null,
+        operator: a.operator ?? null,
+        status: st,
+        wellType: a.welltype ?? null,
+      };
+    });
+    for (const f of feats) {
+      const st = (f.attributes?.wellstatus ?? '').toUpperCase();
+      if (st.includes('ORPHAN') || st === 'OR') orphanWells++;
+      else if (st === 'IN' || st.includes('INACT') || st.includes('SHUT') || st === 'SI' || st === 'TA') inactiveWells++;
+      else if (st === 'PA' || st.includes('PLUG') || st === 'DRY' || st === 'AB') pluggedWells++;
+      else if (st === 'AC' || st.includes('ACT') || st === 'PR' || st === 'OT') activeWells++;
+      else pluggedWells++;
+    }
+    const riskLevel: OilGasLiabilitySummary['riskLevel'] =
+      orphanWells > 0 || inactiveWells > 0
+        ? 'High'
+        : activeWells > 0
+          ? 'Moderate'
+          : pluggedWells > 0
+            ? 'Low'
+            : 'Clear';
+
+    return {
+      data: { wellsWithin1km: feats.length, activeWells, inactiveWells, orphanWells, pluggedWells, riskLevel, nearestWells },
+      status: {
+        id: 'occ-wells',
+        label: 'Oil/Gas & Orphan Wells',
+        agency: 'OCC RBDMS',
+        status: feats.length > 0 ? 'ok' : 'empty',
+        message: feats.length > 0 ? `${feats.length} well(s) within ~1 km (${riskLevel} risk).` : 'No OCC wells within ~1 km.',
+        latencyMs: Date.now() - start,
+      },
+    };
+  } catch (err) {
+    return {
+      data: empty,
+      status: {
+        id: 'occ-wells',
+        label: 'Oil/Gas & Orphan Wells',
+        agency: 'OCC RBDMS',
+        status: 'error',
+        message: `OCC query failed: ${err instanceof Error ? err.message : 'timeout'}`,
+        latencyMs: Date.now() - start,
+      },
+    };
+  }
+}
+
+/**
+ * 9. FEMA National Flood Hazard Layer (NFHL) floodway / SFHA zone lookup.
+ */
+async function fetchFemaFlood(lat: number, lon: number): Promise<{ data: FemaFloodSummary; status: DataSourceStatus }> {
+  const start = Date.now();
+  const params = new URLSearchParams({
+    geometry: `${lon.toFixed(6)},${lat.toFixed(6)}`,
+    geometryType: 'esriGeometryPoint',
+    inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'FLD_ZONE,ZONE_SUBTY,SFHA_TF',
+    returnGeometry: 'false',
+    f: 'json',
+  });
+  const fallback: FemaFloodSummary = {
+    zone: 'Zone X / Unmapped',
+    subtype: null,
+    isSpecialFloodHazardArea: false,
+    summary: 'Outside mapped FEMA Special Flood Hazard Area (or rural area pending FEMA modernization).',
+  };
+
+  try {
+    const res = await fetchJsonWithTimeout<{
+      features?: { attributes?: { FLD_ZONE?: string; ZONE_SUBTY?: string; SFHA_TF?: string } }[];
+    }>(
+      `https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query?${params.toString()}`,
+      undefined,
+      7000,
+    );
+    const a = res.features?.[0]?.attributes;
+    if (!a?.FLD_ZONE) {
+      return {
+        data: fallback,
+        status: { id: 'fema-nfhl', label: 'FEMA Flood Hazard Zone', agency: 'FEMA', status: 'empty', message: 'Unmapped / Zone X', latencyMs: Date.now() - start },
+      };
+    }
+    const zone = a.FLD_ZONE;
+    const isSfha = (a.SFHA_TF ?? '').toUpperCase() === 'T' || /^A|^V/i.test(zone);
+    return {
+      data: {
+        zone,
+        subtype: a.ZONE_SUBTY ?? null,
+        isSpecialFloodHazardArea: isSfha,
+        summary: isSfha ? `Special Flood Hazard Area (${zone}${a.ZONE_SUBTY ? ` — ${a.ZONE_SUBTY}` : ''}).` : `Minimal/moderate flood hazard (${zone}).`,
+      },
+      status: { id: 'fema-nfhl', label: 'FEMA Flood Hazard Zone', agency: 'FEMA', status: 'ok', message: `Zone ${zone}`, latencyMs: Date.now() - start },
+    };
+  } catch (err) {
+    return {
+      data: fallback,
+      status: { id: 'fema-nfhl', label: 'FEMA Flood Hazard Zone', agency: 'FEMA', status: 'error', message: `FEMA failed: ${err instanceof Error ? err.message : 'timeout'}`, latencyMs: Date.now() - start },
+    };
+  }
+}
+
+/**
+ * 10. USGS PAD-US Protected Areas adjacency within 3 km (filtering out the Choctaw OTSA proclamation itself).
+ */
+async function fetchProtectedCorridor(lat: number, lon: number): Promise<{ data: ProtectedCorridorSummary; status: DataSourceStatus }> {
+  const start = Date.now();
+  const params = new URLSearchParams({
+    geometry: `${lon.toFixed(6)},${lat.toFixed(6)}`,
+    geometryType: 'esriGeometryPoint',
+    inSR: '4326',
+    distance: '3000',
+    units: 'esriSRUnit_Meter',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'Unit_Nm,Category,Pub_Access,MngTp_Desc,MngNm_Desc,DesTp_Desc,GIS_Acres',
+    returnGeometry: 'false',
+    resultRecordCount: '20',
+    f: 'json',
+  });
+  const empty: ProtectedCorridorSummary = {
+    adjacentUnitsCount: 0,
+    nearestUnitName: null,
+    nearestManager: null,
+    totalProtectedAcres: 0,
+    units: [],
+  };
+
+  try {
+    const res = await fetchJsonWithTimeout<{
+      features?: { attributes?: Record<string, string | number | null> }[];
+    }>(
+      `https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/PADUS_Public_Access/FeatureServer/0/query?${params.toString()}`,
+      undefined,
+      7000,
+    );
+    const units = (res.features ?? [])
+      .map((f) => f.attributes ?? {})
+      .filter((a) => {
+        const nm = String(a.Unit_Nm ?? '').toLowerCase();
+        // Exclude the reservation proclamation polygon itself so we count true adjacent parks/forests/WMAs
+        return nm && !(nm.includes('choctaw') && nm.includes('tribal statistical'));
+      })
+      .map((a) => ({
+        name: String(a.Unit_Nm),
+        manager: a.MngNm_Desc ? String(a.MngNm_Desc) : null,
+        managerType: a.MngTp_Desc ? String(a.MngTp_Desc) : null,
+        designation: a.DesTp_Desc ? String(a.DesTp_Desc) : null,
+        acres: Number(a.GIS_Acres ?? 0) || 0,
+      }))
+      .sort((a, b) => b.acres - a.acres);
+
+    const uniqueByName = Array.from(new Map(units.map((u) => [u.name, u])).values()).slice(0, 6);
+    const totalProtectedAcres = uniqueByName.reduce((s, u) => s + u.acres, 0);
+
+    return {
+      data: {
+        adjacentUnitsCount: uniqueByName.length,
+        nearestUnitName: uniqueByName[0]?.name ?? null,
+        nearestManager: uniqueByName[0]?.manager ?? null,
+        totalProtectedAcres: Math.round(totalProtectedAcres),
+        units: uniqueByName,
+      },
+      status: {
+        id: 'usgs-padus',
+        label: 'Protected Corridor Adjacency',
+        agency: 'USGS PAD-US',
+        status: uniqueByName.length > 0 ? 'ok' : 'empty',
+        message: uniqueByName.length > 0 ? `${uniqueByName.length} adjacent protected unit(s) within 3 km.` : 'No adjacent PAD-US units within 3 km.',
+        latencyMs: Date.now() - start,
+      },
+    };
+  } catch (err) {
+    return {
+      data: empty,
+      status: { id: 'usgs-padus', label: 'Protected Corridor Adjacency', agency: 'USGS PAD-US', status: 'error', message: `PAD-US failed: ${err instanceof Error ? err.message : 'timeout'}`, latencyMs: Date.now() - start },
+    };
+  }
+}
+
+/**
+ * 11. EPA ATTAINS 303(d) Impaired Waters within 5 km — links tracts directly to nitrogen-filtration buffer grants.
+ */
+async function fetchImpairedWaters(lat: number, lon: number): Promise<{ data: ImpairedWatersSummary; status: DataSourceStatus }> {
+  const start = Date.now();
+  const params = new URLSearchParams({
+    geometry: `${lon.toFixed(6)},${lat.toFixed(6)}`,
+    geometryType: 'esriGeometryPoint',
+    inSR: '4326',
+    distance: '5000',
+    units: 'esriSRUnit_Meter',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'assessmentunitname,overallstatus,isimpaired',
+    returnGeometry: 'false',
+    resultRecordCount: '15',
+    f: 'json',
+  });
+  const empty: ImpairedWatersSummary = {
+    hasImpairedWaterWithin5km: false,
+    impairedUnits: [],
+    estimatedNitrogenBenefitNote: 'Restored 50-ft Giant Rivercane riparian buffers can absorb up to 100% of shallow agricultural nitrogen runoff.',
+  };
+
+  try {
+    const res = await fetchJsonWithTimeout<{
+      features?: { attributes?: { assessmentunitname?: string; overallstatus?: string; isimpaired?: string } }[];
+    }>(
+      `https://gispub.epa.gov/arcgis/rest/services/OW/ATTAINS_Assessment/MapServer/1/query?${params.toString()}`,
+      undefined,
+      7000,
+    );
+    const list = (res.features ?? [])
+      .map((f) => {
+        const a = f.attributes ?? {};
+        const status = a.overallstatus ?? 'Unknown';
+        const isImpaired = (a.isimpaired ?? '').toUpperCase() === 'Y' || /not support|impair/i.test(status);
+        return { name: a.assessmentunitname ?? 'Unnamed Reach', status, isImpaired };
+      })
+      .filter((u, idx, arr) => arr.findIndex((x) => x.name === u.name) === idx);
+    const hasImpaired = list.some((u) => u.isImpaired);
+
+    return {
+      data: {
+        hasImpairedWaterWithin5km: hasImpaired,
+        impairedUnits: list.slice(0, 6),
+        estimatedNitrogenBenefitNote: hasImpaired
+          ? 'IMPAIRED WATERSHED MATCH: Planting/restoring a 50-ft Giant Rivercane buffer here supports EPA 319 nitrogen-reduction targets.'
+          : 'No EPA 303(d) impaired reach flagged within 5 km; rivercane buffers still protect baseline watershed quality.',
+      },
+      status: {
+        id: 'epa-attains',
+        label: '303(d) Impaired Waters',
+        agency: 'U.S. EPA',
+        status: list.length > 0 ? 'ok' : 'empty',
+        message: hasImpaired ? 'Impaired waterway within 5 km!' : list.length > 0 ? `${list.length} assessed reach(es) within 5 km.` : 'No assessed reaches within 5 km.',
+        latencyMs: Date.now() - start,
+      },
+    };
+  } catch (err) {
+    return {
+      data: empty,
+      status: { id: 'epa-attains', label: '303(d) Impaired Waters', agency: 'U.S. EPA', status: 'error', message: `EPA ATTAINS failed: ${err instanceof Error ? err.message : 'timeout'}`, latencyMs: Date.now() - start },
+    };
+  }
+}
+
+/**
+ * Main entry: screen a single lat/lon point across all 11 live federal & Oklahoma geospatial APIs concurrently.
  */
 export async function screenPoint(
   lat: number,
@@ -781,16 +1085,21 @@ export async function screenPoint(
     throw new Error('Coordinates fall outside Oklahoma bounds (33.4–37.1°N, 103.1–94.3°W).');
   }
 
-  // Run all 7 federal API queries concurrently, then classify landform using both terrain & soil
-  const [soilOut, hydroOut, wetOut, plssOut, boundaryOut, gbifOut, terrainOut] = await Promise.all([
-    fetchSoil(lat, lon),
-    fetchHydrology(lat, lon),
-    fetchWetlands(lat, lon),
-    fetchPlss(lat, lon),
-    fetchBoundaryContext(lat, lon),
-    fetchGbifNearby(lat, lon),
-    fetchTerrain(lat, lon, emptySoil()),
-  ]);
+  // Run all 11 live federal & Oklahoma API queries concurrently, then classify landform using terrain + soil
+  const [soilOut, hydroOut, wetOut, plssOut, boundaryOut, gbifOut, terrainOut, occOut, femaOut, padusOut, epaOut] =
+    await Promise.all([
+      fetchSoil(lat, lon),
+      fetchHydrology(lat, lon),
+      fetchWetlands(lat, lon),
+      fetchPlss(lat, lon),
+      fetchBoundaryContext(lat, lon),
+      fetchGbifNearby(lat, lon),
+      fetchTerrain(lat, lon, emptySoil()),
+      fetchOccWells(lat, lon),
+      fetchFemaFlood(lat, lon),
+      fetchProtectedCorridor(lat, lon),
+      fetchImpairedWaters(lat, lon),
+    ]);
 
   terrainOut.data.landformClass = classifyLandform(terrainOut.data, soilOut.data);
 
@@ -814,6 +1123,9 @@ export async function screenPoint(
     wetOut.data,
     soilOut.data,
     hydroOut.data,
+    padusOut.data,
+    occOut.data,
+    epaOut.data,
   );
 
   const speciesSuitability = evaluateSpeciesSuitability(
@@ -839,6 +1151,7 @@ export async function screenPoint(
     hydroOut.data,
     rivercaneBreakdown.score,
     culturalBreakdown.score,
+    epaOut.data,
   );
 
   const dueDiligenceFlags = buildDueDiligenceFlags(
@@ -848,6 +1161,20 @@ export async function screenPoint(
     wetOut.data,
     culturalBreakdown.score,
     rivercaneBreakdown.score,
+    occOut.data,
+    femaOut.data,
+    padusOut.data,
+    epaOut.data,
+  );
+
+  const playbook = buildAcquisitionPlaybook(
+    boundaryOut.data,
+    rivercaneBreakdown.score,
+    culturalBreakdown.score,
+    occOut.data,
+    femaOut.data,
+    padusOut.data,
+    epaOut.data,
   );
 
   return {
@@ -860,6 +1187,10 @@ export async function screenPoint(
     plss: plssOut.data,
     boundary: boundaryOut.data,
     gbifNearby: gbifOut.data,
+    environmentalRisk: occOut.data,
+    femaFlood: femaOut.data,
+    protectedCorridor: padusOut.data,
+    impairedWaters: epaOut.data,
     dataSources: [
       terrainOut.status,
       soilOut.status,
@@ -868,6 +1199,10 @@ export async function screenPoint(
       plssOut.status,
       boundaryOut.status,
       gbifOut.status,
+      occOut.status,
+      femaOut.status,
+      padusOut.status,
+      epaOut.status,
     ],
     rivercaneBreakdown,
     culturalBreakdown,
@@ -877,6 +1212,7 @@ export async function screenPoint(
     weights,
     matchedGrants,
     dueDiligenceFlags,
+    playbook,
     researchLinks: buildResearchLinks(lat, lon, plssOut.data, boundaryOut.data.countyName),
     disclaimers: PUBLIC_DISCLAIMERS,
   };

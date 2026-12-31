@@ -2,6 +2,8 @@
   .app-header,
   .map-toolbar,
   .layer-dock,
+  .swipe-controls-bar,
+  .swipe-handle,
   .no-print,
   .dialog-footer {
     display: none !important;
@@ -11,8 +13,9 @@
   .app-shell,
   .page-container {
     background: #fff !important;
-    color: #000 !important;
+    color: #111 !important;
     padding: 0 !important;
+    font-family: 'Gill Sans Nova', 'Gill Sans MT', 'Gill Sans', 'Lato', sans-serif !important;
   }
 
   dialog {
@@ -29,7 +32,8 @@
 
   .panel-box,
   .doc-card,
-  .score-hero {
+  .score-hero,
+  .playbook-card {
     break-inside: avoid;
     border-color: #999 !important;
   }

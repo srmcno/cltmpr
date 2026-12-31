@@ -272,4 +272,48 @@ describe('scoring engine', () => {
     expect(rc.score).toBeGreaterThanOrEqual(0);
     expect(CHOCTAW_COUNTIES).toHaveLength(11); // 10 full + Hughes (0.5)
   });
+
+  it('penalizes orphan wells and selects Hold playbook when OCC liability is High', async () => {
+    const { buildAcquisitionPlaybook } = await import('../shared/scoring.ts');
+    const highRisk = {
+      wellsWithin1km: 2,
+      activeWells: 0,
+      inactiveWells: 1,
+      orphanWells: 1,
+      pluggedWells: 0,
+      riskLevel: 'High' as const,
+      nearestWells: [],
+    };
+    const clearRisk = { ...highRisk, wellsWithin1km: 0, inactiveWells: 0, orphanWells: 0, riskLevel: 'Clear' as const };
+    const corridor = { adjacentUnitsCount: 1, nearestUnitName: 'Pushmataha WMA', nearestManager: 'ODWC', totalProtectedAcres: 19200, units: [] };
+    const impaired = { hasImpairedWaterWithin5km: true, impairedUnits: [{ name: 'Kiamichi River', status: 'Not Supporting', isImpaired: true }], estimatedNitrogenBenefitNote: '' };
+    const sfha = { zone: 'AE', subtype: 'Floodway', isSpecialFloodHazardArea: true, summary: '' };
+    const boundary = { inChoctawReservation: true, tribalAreaName: 'Choctaw OTSA', tribalGeoid: '5590R', countyName: 'Pushmataha', countyFips: '40127' };
+
+    const cleanFeas = scoreAcquisitionFeasibility(120, boundary, RICH_WETLANDS, FLOODPLAIN_SOIL, RIPARIAN_HYDRO, corridor, clearRisk, impaired);
+    const riskyFeas = scoreAcquisitionFeasibility(120, boundary, RICH_WETLANDS, FLOODPLAIN_SOIL, RIPARIAN_HYDRO, corridor, highRisk, impaired);
+    expect(cleanFeas.score).toBeGreaterThan(riskyFeas.score + 8);
+
+    const holdPlaybook = buildAcquisitionPlaybook(boundary, 80, 70, highRisk, sfha, corridor, impaired);
+    expect(holdPlaybook.primaryStrategy).toContain('Hold');
+    expect(holdPlaybook.riskAlert).toBeTruthy();
+
+    const wrePlaybook = buildAcquisitionPlaybook(boundary, 82, 60, clearRisk, sfha, corridor, impaired);
+    expect(wrePlaybook.primaryStrategy).toContain('NRCS WRE');
+
+    const grants = matchGrantPrograms(120, boundary, RICH_WETLANDS, FLOODPLAIN_SOIL, RIPARIAN_HYDRO, 80, 60, impaired);
+    expect(grants.find((g) => g.id === 'epa-wetlands')?.priority).toBe('Strong Match');
+  });
+
+  it('generates valid GPX 1.1 and KML 2.2 offline field walkover exports', async () => {
+    const { exportParcelsToGpx, exportParcelsToKml } = await import('../src/lib/fieldExport.ts');
+    const { SAMPLE_POC_PARCELS } = await import('../src/lib/storage.ts');
+    const gpx = exportParcelsToGpx([SAMPLE_POC_PARCELS[0]]);
+    const kml = exportParcelsToKml([SAMPLE_POC_PARCELS[0]]);
+    expect(gpx).toContain('<gpx version="1.1"');
+    expect(gpx).toContain('<wpt lat="34.230400" lon="-95.620200">');
+    expect(gpx).toContain('<trkseg>');
+    expect(kml).toContain('<kml xmlns="http://www.opengis.net/kml/2.2">');
+    expect(kml).toContain('<Polygon>');
+  });
 });

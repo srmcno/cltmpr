@@ -5,10 +5,14 @@ import {
   AlertTriangle,
   BookmarkPlus,
   ExternalLink,
+  Eye,
   Layers,
   MapPin,
+  ShieldAlert,
   SlidersHorizontal,
   Sparkles,
+  Trees,
+  Waves,
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -22,6 +26,7 @@ interface InspectorPanelProps {
   onSaveParcel: (result: ScreeningResult | ParcelScreeningResult) => void;
   onSelectLandmark: (lm: LandmarkPreset) => void;
   onSwitchToLidar: () => void;
+  onOpenContactSheet: () => void;
   onHighlightSpecies: (scientificName: string) => void;
 }
 
@@ -42,15 +47,36 @@ function tierBadgeClass(tier: ScoreBreakdown['tier']): string {
   }
 }
 
-function ScoreFactorCard({
-  title,
-  breakdown,
-  accentColor,
-}: {
-  title: string;
-  breakdown: ScoreBreakdown;
-  accentColor: string;
-}) {
+function RadialScoreGauge({ score, tier }: { score: number; tier: string }) {
+  const r = 32;
+  const circ = 2 * Math.PI * r;
+  const offset = circ - (Math.max(0, Math.min(100, score)) / 100) * circ;
+  const strokeColor = score >= 80 ? 'var(--status-ok)' : score >= 60 ? 'var(--accent-forest)' : score >= 40 ? 'var(--accent-earth)' : 'var(--ink-muted)';
+  return (
+    <div className="radial-gauge" aria-label={`Composite priority score ${score} out of 100 (${tier})`}>
+      <svg viewBox="0 0 78 78" aria-hidden="true">
+        <circle cx="39" cy="39" r={r} fill="none" stroke="var(--bg-surface-muted)" strokeWidth="7" />
+        <circle
+          cx="39"
+          cy="39"
+          r={r}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="7"
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+        />
+      </svg>
+      <div className="radial-gauge-label">
+        <span className="radial-gauge-num">{score}</span>
+        <span className="radial-gauge-tier">{tier}</span>
+      </div>
+    </div>
+  );
+}
+
+function ScoreFactorCard({ title, breakdown, accentColor }: { title: string; breakdown: ScoreBreakdown; accentColor: string }) {
   return (
     <details className="panel-box" open>
       <summary
@@ -61,7 +87,7 @@ function ScoreFactorCard({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
-          fontWeight: 600,
+          fontWeight: 700,
           fontSize: 13,
         }}
       >
@@ -100,6 +126,7 @@ export function InspectorPanel({
   onSaveParcel,
   onSelectLandmark,
   onSwitchToLidar,
+  onOpenContactSheet,
   onHighlightSpecies,
 }: InspectorPanelProps) {
   const [showWeights, setShowWeights] = useState(false);
@@ -108,16 +135,16 @@ export function InspectorPanel({
     return (
       <aside className="inspector-pane" aria-label="Screening Inspector">
         <div className="loading-box">
-          <h3>Querying Public Federal GIS APIs</h3>
+          <h3>Querying 11 Live Federal &amp; OK APIs</h3>
           <p style={{ color: 'var(--ink-secondary)', fontSize: 13 }}>{loadingLabel}</p>
           <progress aria-label="Screening progress" />
           <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12, color: 'var(--ink-muted)' }}>
             <li>USGS 3DEP Bare-Earth Elevation, Slope &amp; Aspect</li>
-            <li>USDA NRCS SSURGO Soil Data Access</li>
-            <li>USGS NHD Hydrography Flowlines (2 km)</li>
-            <li>USFWS National Wetlands Inventory (1 km)</li>
-            <li>BLM PLSS CadNSDI (Indian Meridian)</li>
-            <li>U.S. Census TIGERweb &amp; GBIF Flora Occurrences</li>
+            <li>USDA NRCS SSURGO Soils &amp; USGS NHD Streams</li>
+            <li>USFWS NWI Wetlands &amp; FEMA NFHL Flood Zones</li>
+            <li>BLM PLSS Indian Meridian &amp; Census TIGERweb</li>
+            <li>OCC RBDMS Oil/Gas &amp; Orphan Wells (Phase I ESA)</li>
+            <li>USGS PAD-US Protected Corridors, EPA 303(d) &amp; GBIF</li>
           </ul>
         </div>
       </aside>
@@ -128,23 +155,11 @@ export function InspectorPanel({
     return (
       <aside className="inspector-pane" aria-label="Screening Inspector">
         <div className="inspector-empty">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              color: 'var(--status-err)',
-              fontWeight: 600,
-            }}
-            role="alert"
-          >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--status-err)', fontWeight: 700 }} role="alert">
             <AlertTriangle size={18} aria-hidden="true" />
             <span>Screening Error</span>
           </div>
           <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>{error}</p>
-          <p style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-            Tip: Click inside Oklahoma (33.4–37.1°N, 103.1–94.3°W), or choose a Choctaw Nation corridor below.
-          </p>
           <div className="sample-chip-grid">
             {LANDMARK_PRESETS.slice(0, 4).map((lm) => (
               <button key={lm.id} type="button" className="landmark-card-btn" onClick={() => onSelectLandmark(lm)}>
@@ -165,13 +180,13 @@ export function InspectorPanel({
     return (
       <aside className="inspector-pane" aria-label="Screening Inspector">
         <div className="inspector-empty">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--accent-forest)', fontWeight: 700, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--accent-forest)', fontWeight: 700, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
             <Sparkles size={14} aria-hidden="true" />
-            <span>Live Public-Data Screening</span>
+            <span>11-Agency Live Satellite Intelligence</span>
           </div>
-          <h2>Click anywhere in Choctaw Nation to screen a site</h2>
+          <h2>Click anywhere on the satellite map to screen a site</h2>
           <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
-            Every click runs real-time spatial queries across 7 public federal services—scoring Giant Rivercane &amp; cultural flora suitability, flood-free terrace archaeological potential, and Fee-to-Trust acquisition readiness.
+            Evaluates Giant Rivercane &amp; cultural flora, predictive archaeological terraces, OCC orphan-well liability, FEMA flood zones, PAD-US corridor adjacency, EPA 303(d) impaired waters, and BIA Fee-to-Trust readiness in seconds.
           </p>
 
           <div className="panel-box" style={{ background: 'var(--bg-canvas)' }}>
@@ -194,7 +209,7 @@ export function InspectorPanel({
           <div className="disclaimer-box">
             <strong>Indigenous Data Sovereignty Note</strong>
             <span>
-              This public PoC uses only open federal/state data. Restricted Oklahoma Archaeological Survey (OAS) and Choctaw Nation THPO site databases are legally protected and intentionally excluded.
+              Uses open public datasets only. Restricted Oklahoma Archaeological Survey (OAS) and Choctaw Nation THPO site databases are legally protected and intentionally excluded.
             </span>
           </div>
         </div>
@@ -215,19 +230,17 @@ export function InspectorPanel({
   return (
     <aside className="inspector-pane" aria-label="Screening Inspector">
       <div className="inspector-inner">
-        {/* Hero Score Card */}
+        {/* Hero Score Card with Radial Gauge */}
         <section className="score-hero" aria-label="Composite screening score">
           <div className="score-hero-top">
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginBottom: 4 }}>
                 <span className={result.boundary.inChoctawReservation ? 'badge badge-forest' : 'badge badge-warn'}>
                   {result.boundary.inChoctawReservation ? 'Inside Choctaw OTSA' : 'Outside Choctaw OTSA'}
                 </span>
-                {parcelInfo && (
-                  <span className="badge badge-river">{parcelInfo.acreage.toFixed(1)} ac tract</span>
-                )}
+                {parcelInfo && <span className="badge badge-river">{parcelInfo.acreage.toFixed(1)} ac</span>}
               </div>
-              <div style={{ fontSize: 12.5, fontWeight: 600 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700 }}>
                 {result.boundary.countyName ? `${result.boundary.countyName} County, OK` : 'Southeastern Oklahoma'}
               </div>
               <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 2 }}>
@@ -239,47 +252,29 @@ export function InspectorPanel({
                 </div>
               )}
             </div>
-            <div style={{ textAlign: 'right' }}>
-              <div className="composite-number">{liveComposite}</div>
-              <span className={tierBadgeClass(compositeTier)}>{compositeTier}</span>
-            </div>
+            <RadialScoreGauge score={liveComposite} tier={compositeTier} />
           </div>
 
           <div className="score-sub-grid">
             <div className="score-mini">
-              <div className="score-mini-label">Rivercane &amp; Flora</div>
-              <div className="score-mini-val" style={{ color: 'var(--accent-forest)' }}>
-                {result.rivercaneBreakdown.score}
-              </div>
+              <div className="score-mini-label">Rivercane</div>
+              <div className="score-mini-val" style={{ color: 'var(--accent-forest)' }}>{result.rivercaneBreakdown.score}</div>
               <div className="score-bar-track">
-                <div
-                  className="score-bar-fill"
-                  style={{ width: `${result.rivercaneBreakdown.score}%`, background: 'var(--accent-forest)' }}
-                />
+                <div className="score-bar-fill" style={{ width: `${result.rivercaneBreakdown.score}%`, background: 'var(--accent-forest)' }} />
               </div>
             </div>
             <div className="score-mini">
-              <div className="score-mini-label">Cultural Potential</div>
-              <div className="score-mini-val" style={{ color: 'var(--accent-earth)' }}>
-                {result.culturalBreakdown.score}
-              </div>
+              <div className="score-mini-label">Cultural</div>
+              <div className="score-mini-val" style={{ color: 'var(--accent-earth)' }}>{result.culturalBreakdown.score}</div>
               <div className="score-bar-track">
-                <div
-                  className="score-bar-fill"
-                  style={{ width: `${result.culturalBreakdown.score}%`, background: 'var(--accent-earth)' }}
-                />
+                <div className="score-bar-fill" style={{ width: `${result.culturalBreakdown.score}%`, background: 'var(--accent-earth)' }} />
               </div>
             </div>
             <div className="score-mini">
               <div className="score-mini-label">Feasibility</div>
-              <div className="score-mini-val" style={{ color: 'var(--accent-river)' }}>
-                {result.feasibilityBreakdown.score}
-              </div>
+              <div className="score-mini-val" style={{ color: 'var(--accent-river)' }}>{result.feasibilityBreakdown.score}</div>
               <div className="score-bar-track">
-                <div
-                  className="score-bar-fill"
-                  style={{ width: `${result.feasibilityBreakdown.score}%`, background: 'var(--accent-river)' }}
-                />
+                <div className="score-bar-fill" style={{ width: `${result.feasibilityBreakdown.score}%`, background: 'var(--accent-river)' }} />
               </div>
             </div>
           </div>
@@ -287,18 +282,17 @@ export function InspectorPanel({
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => onSaveParcel(result)}>
               <BookmarkPlus size={14} aria-hidden="true" />
-              <span>Save to Pipeline</span>
+              <span>Save Tract</span>
+            </button>
+            <button type="button" className="btn btn-earth btn-sm" onClick={onOpenContactSheet}>
+              <Eye size={14} aria-hidden="true" />
+              <span>4-Panel Sheet</span>
             </button>
             <button type="button" className="btn btn-sm" onClick={onSwitchToLidar}>
               <Layers size={14} aria-hidden="true" />
-              <span>LiDAR Relief</span>
+              <span>LiDAR</span>
             </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              aria-expanded={showWeights}
-              onClick={() => setShowWeights((v) => !v)}
-            >
+            <button type="button" className="btn btn-sm" aria-expanded={showWeights} onClick={() => setShowWeights((v) => !v)}>
               <SlidersHorizontal size={14} aria-hidden="true" />
               <span>Weights</span>
             </button>
@@ -307,33 +301,103 @@ export function InspectorPanel({
           {showWeights && (
             <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
               <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 4 }}>
-                Adjust acquisition priority weights (updates composite score live):
+                Adjust priority weights (updates radial score live):
               </div>
-              {(
-                [
-                  ['rivercane', 'Rivercane/Flora'],
-                  ['cultural', 'Cultural Site'],
-                  ['feasibility', 'Feasibility'],
-                ] as const
-              ).map(([key, label]) => (
+              {([['rivercane', 'Rivercane/Flora'], ['cultural', 'Cultural Site'], ['feasibility', 'Feasibility']] as const).map(([key, label]) => (
                 <div key={key} className="weight-row">
                   <label htmlFor={`weight-${key}`}>{label}</label>
-                  <input
-                    id={`weight-${key}`}
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={weights[key]}
-                    onChange={(e) => onWeightsChange({ ...weights, [key]: Number(e.target.value) })}
-                  />
-                  <span className="mono" style={{ textAlign: 'right' }}>
-                    {Math.round((weights[key] / totalWeight) * 100)}%
-                  </span>
+                  <input id={`weight-${key}`} type="range" min={0} max={100} value={weights[key]} onChange={(e) => onWeightsChange({ ...weights, [key]: Number(e.target.value) })} />
+                  <span className="mono" style={{ textAlign: 'right' }}>{Math.round((weights[key] / totalWeight) * 100)}%</span>
                 </div>
               ))}
             </div>
           )}
         </section>
+
+        {/* Spatial Action Playbook */}
+        {result.playbook && (
+          <section className={`playbook-card ${result.playbook.riskAlert ? 'playbook-alert' : ''}`} aria-label="Recommended acquisition playbook">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.07em', fontWeight: 700, color: result.playbook.riskAlert ? 'var(--status-err)' : 'var(--accent-forest)' }}>
+                Recommended Action Playbook
+              </span>
+              {result.playbook.riskAlert && <span className="badge badge-err">ESA Alert</span>}
+            </div>
+            <div className="playbook-title">{result.playbook.primaryStrategy}</div>
+            <p style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>{result.playbook.summary}</p>
+            <ol style={{ margin: '2px 0 0', paddingLeft: 18, fontSize: 11.5, color: 'var(--ink-primary)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+              {result.playbook.recommendedSteps.map((step, i) => (
+                <li key={i}>{step}</li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {/* v2 Risk & Corridor Intelligence Strip */}
+        {(result.environmentalRisk || result.femaFlood || result.protectedCorridor || result.impairedWaters) && (
+          <section className="risk-grid" aria-label="Environmental liability and corridor intelligence">
+            <div className="risk-tile">
+              <div className="risk-tile-head">
+                <span>OCC Wells (1 km)</span>
+                <ShieldAlert size={13} aria-hidden="true" />
+              </div>
+              <div style={{ fontWeight: 700 }}>
+                <span className={result.environmentalRisk?.riskLevel === 'High' ? 'badge badge-err' : result.environmentalRisk?.riskLevel === 'Moderate' ? 'badge badge-warn' : 'badge badge-ok'}>
+                  {result.environmentalRisk?.riskLevel ?? 'Clear'}
+                </span>{' '}
+                <span className="mono">{result.environmentalRisk?.wellsWithin1km ?? 0} well(s)</span>
+              </div>
+              <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+                {result.environmentalRisk?.orphanWells ?? 0} orphan · {result.environmentalRisk?.activeWells ?? 0} active · {result.environmentalRisk?.pluggedWells ?? 0} plugged
+              </div>
+            </div>
+
+            <div className="risk-tile">
+              <div className="risk-tile-head">
+                <span>FEMA Flood Zone</span>
+                <Waves size={13} aria-hidden="true" />
+              </div>
+              <div style={{ fontWeight: 700 }}>
+                <span className={result.femaFlood?.isSpecialFloodHazardArea ? 'badge badge-river' : 'badge badge-neutral'}>
+                  {result.femaFlood?.zone ?? 'Zone X'}
+                </span>
+              </div>
+              <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+                {result.femaFlood?.isSpecialFloodHazardArea ? 'SFHA Floodway / WRE upside' : 'Outside SFHA floodplain'}
+              </div>
+            </div>
+
+            <div className="risk-tile">
+              <div className="risk-tile-head">
+                <span>PAD-US Corridors</span>
+                <Trees size={13} aria-hidden="true" />
+              </div>
+              <div style={{ fontWeight: 700 }}>
+                {(result.protectedCorridor?.adjacentUnitsCount ?? 0) > 0
+                  ? `${result.protectedCorridor.adjacentUnitsCount} adjacent`
+                  : 'Standalone'}
+              </div>
+              <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+                {result.protectedCorridor?.nearestUnitName ?? 'No public/protected unit ≤3 km'}
+              </div>
+            </div>
+
+            <div className="risk-tile">
+              <div className="risk-tile-head">
+                <span>EPA 303(d) Status</span>
+                <Waves size={13} aria-hidden="true" />
+              </div>
+              <div style={{ fontWeight: 700 }}>
+                <span className={result.impairedWaters?.hasImpairedWaterWithin5km ? 'badge badge-warn' : 'badge badge-ok'}>
+                  {result.impairedWaters?.hasImpairedWaterWithin5km ? 'Impaired ≤5 km' : 'Clear'}
+                </span>
+              </div>
+              <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+                {result.impairedWaters?.hasImpairedWaterWithin5km ? 'Boosts EPA 319 buffer grants' : 'No impaired reach ≤5 km'}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Parcel Multi-Point Summary */}
         {parcelInfo && (
@@ -345,20 +409,9 @@ export function InspectorPanel({
             <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginBottom: 8 }}>{parcelInfo.variabilityNote}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {parcelInfo.samples.map((s) => (
-                <div
-                  key={s.label}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: 11.5,
-                    background: 'var(--bg-canvas)',
-                    padding: '5px 8px',
-                    borderRadius: 5,
-                  }}
-                >
+                <div key={s.label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, background: 'var(--bg-canvas)', padding: '5px 8px', borderRadius: 5 }}>
                   <span>
-                    <strong>{s.label}</strong> · {s.slopeDeg !== null ? `${s.slopeDeg.toFixed(1)}°` : '—'} ·{' '}
-                    {s.floodFrequency ?? 'No flood data'}
+                    <strong>{s.label}</strong> · {s.slopeDeg !== null ? `${s.slopeDeg.toFixed(1)}°` : '—'} · {s.floodFrequency ?? 'No flood data'}
                   </span>
                   <span className="mono">
                     RC {s.rivercaneScore} / CS {s.culturalScore}
@@ -379,17 +432,13 @@ export function InspectorPanel({
             <div className="telemetry-cell">
               <div className="telemetry-key">Elevation (3DEP)</div>
               <div className="telemetry-val mono">
-                {result.terrain.elevationM !== null
-                  ? `${result.terrain.elevationM.toFixed(1)} m (${Math.round(result.terrain.elevationFt ?? 0)} ft)`
-                  : 'Unavailable'}
+                {result.terrain.elevationM !== null ? `${result.terrain.elevationM.toFixed(1)} m (${Math.round(result.terrain.elevationFt ?? 0)} ft)` : 'Unavailable'}
               </div>
             </div>
             <div className="telemetry-cell">
               <div className="telemetry-key">Slope &amp; Aspect</div>
               <div className="telemetry-val mono">
-                {result.terrain.slopeDeg !== null
-                  ? `${result.terrain.slopeDeg.toFixed(1)}° · ${result.terrain.aspectCardinal ?? '—'}`
-                  : 'Unavailable'}
+                {result.terrain.slopeDeg !== null ? `${result.terrain.slopeDeg.toFixed(1)}° · ${result.terrain.aspectCardinal ?? '—'}` : 'Unavailable'}
               </div>
             </div>
             <div className="telemetry-cell" style={{ gridColumn: '1 / -1' }}>
@@ -403,84 +452,45 @@ export function InspectorPanel({
                 {result.soil.drainageClass ? ` · ${result.soil.drainageClass}` : ''}
               </div>
               <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 2 }}>
-                Flood: {result.soil.floodFrequency ?? 'N/A'} · Hydric: {result.soil.hydricRating ?? 'N/A'} · Order:{' '}
-                {result.soil.taxOrder ?? 'N/A'}
+                Flood: {result.soil.floodFrequency ?? 'N/A'} · Hydric: {result.soil.hydricRating ?? 'N/A'} · Order: {result.soil.taxOrder ?? 'N/A'}
               </div>
             </div>
             <div className="telemetry-cell">
               <div className="telemetry-key">Nearest NHD Stream</div>
-              <div className="telemetry-val">
-                {result.hydrology.nearestStreamDistanceM !== null
-                  ? `${result.hydrology.nearestStreamDistanceM} m`
-                  : '> 2,000 m'}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                {result.hydrology.nearestNamedStream ?? `${result.hydrology.streamsWithin2km} channels within 2 km`}
-              </div>
+              <div className="telemetry-val">{result.hydrology.nearestStreamDistanceM !== null ? `${result.hydrology.nearestStreamDistanceM} m` : '> 2,000 m'}</div>
+              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>{result.hydrology.nearestNamedStream ?? `${result.hydrology.streamsWithin2km} channels within 2 km`}</div>
             </div>
             <div className="telemetry-cell">
               <div className="telemetry-key">NWI Wetlands (1 km)</div>
-              <div className="telemetry-val">
-                {result.wetlands.wetlandsWithin1km > 0
-                  ? `${result.wetlands.wetlandsWithin1km} (${result.wetlands.totalAcresWithin1km.toFixed(1)} ac)`
-                  : 'None mapped'}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                {result.wetlands.dominantType ?? 'Upland context'}
-              </div>
+              <div className="telemetry-val">{result.wetlands.wetlandsWithin1km > 0 ? `${result.wetlands.wetlandsWithin1km} (${result.wetlands.totalAcresWithin1km.toFixed(1)} ac)` : 'None mapped'}</div>
+              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>{result.wetlands.dominantType ?? 'Upland context'}</div>
             </div>
           </div>
         </section>
 
-        {/* Factor-by-factor Breakdowns */}
-        <ScoreFactorCard
-          title="Rivercane & Riparian Flora"
-          breakdown={result.rivercaneBreakdown}
-          accentColor="var(--accent-forest)"
-        />
-        <ScoreFactorCard
-          title="Predictive Cultural Sensitivity"
-          breakdown={result.culturalBreakdown}
-          accentColor="var(--accent-earth)"
-        />
-        <ScoreFactorCard
-          title="Acquisition & Grant Feasibility"
-          breakdown={result.feasibilityBreakdown}
-          accentColor="var(--accent-river)"
-        />
+        <ScoreFactorCard title="Rivercane & Riparian Flora" breakdown={result.rivercaneBreakdown} accentColor="var(--accent-forest)" />
+        <ScoreFactorCard title="Predictive Cultural Sensitivity" breakdown={result.culturalBreakdown} accentColor="var(--accent-earth)" />
+        <ScoreFactorCard title="Acquisition, Corridor & ESA Feasibility" breakdown={result.feasibilityBreakdown} accentColor="var(--accent-river)" />
 
-        {/* Historical & Archival Links */}
+        {/* Archival & Parcel Links */}
         <section className="panel-box" aria-label="Historical and county research links">
-          <div className="panel-box-title">
-            <span>Archival &amp; Parcel Lookup Links</span>
-          </div>
+          <div className="panel-box-title"><span>Archival &amp; Parcel Lookup Links</span></div>
           <div className="links-grid">
             <a className="link-tile" href={result.researchLinks.blmGloPlats} target="_blank" rel="noreferrer">
-              <span>BLM GLO 1895 Plats</span>
-              <ExternalLink size={12} aria-hidden="true" />
+              <span>BLM GLO 1895 Plats</span><ExternalLink size={12} aria-hidden="true" />
             </a>
             <a className="link-tile" href={result.researchLinks.okMaps} target="_blank" rel="noreferrer">
-              <span>OKMaps Aerials/LiDAR</span>
-              <ExternalLink size={12} aria-hidden="true" />
+              <span>OKMaps Aerials/LiDAR</span><ExternalLink size={12} aria-hidden="true" />
             </a>
             <a className="link-tile" href={result.researchLinks.usgsTopoView} target="_blank" rel="noreferrer">
-              <span>USGS TopoView</span>
-              <ExternalLink size={12} aria-hidden="true" />
+              <span>USGS TopoView</span><ExternalLink size={12} aria-hidden="true" />
             </a>
             <a className="link-tile" href={result.researchLinks.usdaWebSoilSurvey} target="_blank" rel="noreferrer">
-              <span>Web Soil Survey</span>
-              <ExternalLink size={12} aria-hidden="true" />
+              <span>Web Soil Survey</span><ExternalLink size={12} aria-hidden="true" />
             </a>
             {result.researchLinks.countyAssessor && (
-              <a
-                className="link-tile"
-                href={result.researchLinks.countyAssessor}
-                target="_blank"
-                rel="noreferrer"
-                style={{ gridColumn: '1 / -1' }}
-              >
-                <span>{result.researchLinks.countyAssessorLabel}</span>
-                <ExternalLink size={12} aria-hidden="true" />
+              <a className="link-tile" href={result.researchLinks.countyAssessor} target="_blank" rel="noreferrer" style={{ gridColumn: '1 / -1' }}>
+                <span>{result.researchLinks.countyAssessorLabel}</span><ExternalLink size={12} aria-hidden="true" />
               </a>
             )}
           </div>
@@ -488,30 +498,20 @@ export function InspectorPanel({
 
         {/* 10-Species Suitability */}
         <section className="panel-box" aria-label="Choctaw culturally significant flora suitability">
-          <div className="panel-box-title">
-            <span>Cultural Flora Suitability (10 Species)</span>
-          </div>
+          <div className="panel-box-title"><span>Cultural Flora Suitability (10 Species)</span></div>
           <div>
             {result.speciesSuitability.map((sp) => (
               <div key={sp.speciesId} className="species-row">
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 600 }}>
-                    {sp.commonName}{' '}
-                    <span style={{ fontStyle: 'italic', fontWeight: 400, color: 'var(--ink-muted)' }}>
-                      {sp.scientificName}
-                    </span>
+                  <div style={{ fontWeight: 700 }}>
+                    {sp.commonName} <span style={{ fontStyle: 'italic', fontWeight: 400, color: 'var(--ink-muted)' }}>{sp.scientificName}</span>
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>
                     {sp.detectionMethod === 'Direct (LiDAR + Leaf-Off NIR)' ? 'Direct/LiDAR • ' : 'Modeled • '}
                     {sp.reasons.slice(0, 2).join(', ')}
                   </div>
                   {sp.gbifNearbyCount > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{ marginTop: 4, minHeight: 22, padding: '1px 7px', fontSize: 10.5 }}
-                      onClick={() => onHighlightSpecies(sp.scientificName)}
-                    >
+                    <button type="button" className="btn btn-sm" style={{ marginTop: 4, minHeight: 22, padding: '1px 7px', fontSize: 10.5 }} onClick={() => onHighlightSpecies(sp.scientificName)}>
                       Show {sp.gbifNearbyCount} GBIF pin(s)
                     </button>
                   )}
@@ -524,25 +524,13 @@ export function InspectorPanel({
 
         {/* Matched Grants */}
         <section className="panel-box" aria-label="Matched conservation and Tribal grants">
-          <div className="panel-box-title">
-            <span>Matched Funding &amp; Grant Programs</span>
-          </div>
+          <div className="panel-box-title"><span>Matched Funding &amp; Grant Programs</span></div>
           <div className="factor-list">
             {result.matchedGrants.map((g) => (
               <div key={g.id} className="factor-item">
                 <div className="factor-head">
-                  <a href={g.url} target="_blank" rel="noreferrer" style={{ fontSize: 12.5 }}>
-                    {g.name}
-                  </a>
-                  <span
-                    className={
-                      g.priority === 'Strong Match'
-                        ? 'badge badge-ok'
-                        : g.priority === 'Eligible'
-                          ? 'badge badge-river'
-                          : 'badge badge-neutral'
-                    }
-                  >
+                  <a href={g.url} target="_blank" rel="noreferrer" style={{ fontSize: 12.5 }}>{g.name}</a>
+                  <span className={g.priority === 'Strong Match' ? 'badge badge-ok' : g.priority === 'Eligible' ? 'badge badge-river' : 'badge badge-neutral'}>
                     {g.priority}
                   </span>
                 </div>
@@ -554,9 +542,7 @@ export function InspectorPanel({
 
         {/* Due Diligence Flags */}
         <section className="panel-box" aria-label="Due diligence flags">
-          <div className="panel-box-title">
-            <span>Due Diligence Flags</span>
-          </div>
+          <div className="panel-box-title"><span>Due Diligence Flags</span></div>
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: 'var(--ink-secondary)', display: 'flex', flexDirection: 'column', gap: 5 }}>
             {result.dueDiligenceFlags.map((flag, i) => (
               <li key={i}>{flag}</li>
@@ -566,31 +552,20 @@ export function InspectorPanel({
 
         {/* API Provenance */}
         <section className="panel-box" aria-label="Data source status">
-          <div className="panel-box-title">
-            <span>Live Data Source Provenance</span>
-          </div>
+          <div className="panel-box-title"><span>Live Data Source Provenance ({result.dataSources.length})</span></div>
           <div className="provenance-row">
             {result.dataSources.map((src) => (
               <span
                 key={src.id}
-                className={
-                  src.status === 'ok'
-                    ? 'badge badge-ok'
-                    : src.status === 'fallback'
-                      ? 'badge badge-warn'
-                      : src.status === 'empty'
-                        ? 'badge badge-neutral'
-                        : 'badge badge-err'
-                }
+                className={src.status === 'ok' ? 'badge badge-ok' : src.status === 'fallback' ? 'badge badge-warn' : src.status === 'empty' ? 'badge badge-neutral' : 'badge badge-err'}
                 title={`${src.agency}: ${src.message} (${src.latencyMs}ms)`}
               >
-                {src.agency} {src.id.replace(/^[a-z]+-/, '').toUpperCase()} · {src.status}
+                {src.agency} · {src.status}
               </span>
             ))}
           </div>
         </section>
 
-        {/* Disclaimers */}
         <div className="disclaimer-box">
           <strong>Important Public-Data Disclaimers</strong>
           {result.disclaimers.map((d, i) => (

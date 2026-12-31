@@ -189,6 +189,8 @@ function mapSupabaseRow(row: Record<string, unknown>): CandidateParcel {
     feasibilityScore: Number(row.feasibility_score ?? 0),
     screening: (row.screening_payload as CandidateParcel['screening']) ?? null,
     checklist: Array.isArray(row.checklist) ? row.checklist : createDefaultFeeToTrustChecklist(),
+    localContextLabels: Array.isArray(row.local_context_labels) ? row.local_context_labels : [],
+    choctawPlaceContext: String(row.choctaw_place_context ?? ''),
     notes: String(row.notes ?? ''),
     createdAt: String(row.created_at ?? new Date().toISOString()),
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
@@ -239,6 +241,9 @@ export async function saveParcel(parcel: CandidateParcel): Promise<CandidateParc
           feasibility_score: parcel.feasibilityScore,
           screening_payload: parcel.screening,
           checklist: parcel.checklist,
+          local_context_labels: parcel.localContextLabels ?? [],
+          choctaw_place_context: parcel.choctawPlaceContext ?? '',
+          esa_risk_level: parcel.screening?.environmentalRisk?.riskLevel ?? 'Clear',
           notes: parcel.notes,
         };
         const isNumericId = /^\d+$/.test(parcel.id);

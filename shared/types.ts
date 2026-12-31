@@ -248,6 +248,75 @@ export interface ResearchLinks {
   countyAssessorLabel: string | null;
 }
 
+export interface WellRecord {
+  api: string | null;
+  wellName: string | null;
+  operator: string | null;
+  status: string;
+  wellType: string | null;
+}
+
+export interface OilGasLiabilitySummary {
+  wellsWithin1km: number;
+  activeWells: number;
+  inactiveWells: number;
+  orphanWells: number;
+  pluggedWells: number;
+  riskLevel: 'Clear' | 'Low' | 'Moderate' | 'High';
+  nearestWells: WellRecord[];
+}
+
+export interface FemaFloodSummary {
+  zone: string;
+  subtype: string | null;
+  isSpecialFloodHazardArea: boolean;
+  summary: string;
+}
+
+export interface ProtectedUnit {
+  name: string;
+  manager: string | null;
+  managerType: string | null;
+  designation: string | null;
+  acres: number;
+}
+
+export interface ProtectedCorridorSummary {
+  adjacentUnitsCount: number;
+  nearestUnitName: string | null;
+  nearestManager: string | null;
+  totalProtectedAcres: number;
+  units: ProtectedUnit[];
+}
+
+export interface ImpairedWaterUnit {
+  name: string;
+  status: string;
+  isImpaired: boolean;
+}
+
+export interface ImpairedWatersSummary {
+  hasImpairedWaterWithin5km: boolean;
+  impairedUnits: ImpairedWaterUnit[];
+  estimatedNitrogenBenefitNote: string;
+}
+
+export interface AcquisitionPlaybook {
+  primaryStrategy: string;
+  summary: string;
+  recommendedSteps: string[];
+  riskAlert: string | null;
+}
+
+export type LocalContextLabelId = 'tk-cs' | 'tk-a' | 'tk-s' | 'bc-p' | 'bc-oc';
+
+export interface LocalContextLabelMeta {
+  id: LocalContextLabelId;
+  code: string;
+  name: string;
+  description: string;
+}
+
 export interface ScreeningResult {
   coordinates: Coordinates;
   timestamp: string;
@@ -258,6 +327,10 @@ export interface ScreeningResult {
   plss: PlssLocation;
   boundary: BoundaryContext;
   gbifNearby: GbifRecord[];
+  environmentalRisk: OilGasLiabilitySummary;
+  femaFlood: FemaFloodSummary;
+  protectedCorridor: ProtectedCorridorSummary;
+  impairedWaters: ImpairedWatersSummary;
   dataSources: DataSourceStatus[];
   rivercaneBreakdown: ScoreBreakdown;
   culturalBreakdown: ScoreBreakdown;
@@ -267,6 +340,7 @@ export interface ScreeningResult {
   weights: ScoreWeights;
   matchedGrants: MatchedGrant[];
   dueDiligenceFlags: string[];
+  playbook: AcquisitionPlaybook;
   researchLinks: ResearchLinks;
   disclaimers: string[];
 }
@@ -329,6 +403,8 @@ export interface CandidateParcel {
   feasibilityScore: number;
   screening: ScreeningResult | ParcelScreeningResult | null;
   checklist: FeeToTrustChecklistItem[];
+  localContextLabels?: LocalContextLabelId[];
+  choctawPlaceContext?: string;
   notes: string;
   createdAt: string;
   updatedAt: string;
