@@ -1,0 +1,48 @@
+:root {
+  /* Archival Cartographic Palette */
+  --bg-canvas: #f5f2ea;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #ede8dc;
+  --bg-surface-elevated: #fcfbf7;
+  --ink-primary: #1f241f;
+  --ink-secondary: #4a5248;
+  --ink-muted: #697165;
+  --border-subtle: #dcd6c7;
+  --border-strong: #c2b9a4;
+
+  /* Brand & Domain Accents */
+  --accent-forest: #1f4e3d;
+  --accent-forest-hover: #173b2e;
+  --accent-forest-soft: #e3eee9;
+  --accent-earth: #9e4a2c;
+  --accent-earth-soft: #f5e6df;
+  --accent-river: #255f7d;
+  --accent-river-soft: #e1eef4;
+  --accent-gold: #8c6a1f;
+  --accent-gold-soft: #f4edd9;
+
+  /* Semantic Status */
+  --status-ok: #1f6b48;
+  --status-ok-bg: #e3f2ea;
+  --status-warn: #8c5a13;
+  --status-warn-bg: #f8efd9;
+  --status-err: #9e2a2b;
+  --status-err-bg: #f9e3e3;
+
+  /* Typography */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Radius & Elevation */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(31, 36, 31, 0.06);
+  --shadow-md: 0 6px 20px rgba(31, 36, 31, 0.09);
+  --shadow-lg: 0 14px 36px rgba(31, 36, 31, 0.14);
+
+  /* Layout */
+  --header-height: 64px;
+  --inspector-width: 440px;
+}

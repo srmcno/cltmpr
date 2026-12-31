@@ -1,0 +1,335 @@
+export interface Coordinates {
+  lat: number;
+  lon: number;
+}
+
+export interface GeoJsonPolygon {
+  type: 'Polygon';
+  /** Outer ring and optional holes, coordinates in [lon, lat] WGS84 order */
+  coordinates: number[][][];
+}
+
+export interface GeoJsonMultiPolygon {
+  type: 'MultiPolygon';
+  coordinates: number[][][][];
+}
+
+export interface GeoJsonFeature<G = GeoJsonPolygon | GeoJsonMultiPolygon, P = Record<string, unknown>> {
+  type: 'Feature';
+  geometry: G;
+  properties: P;
+}
+
+export interface GeoJsonFeatureCollection<G = GeoJsonPolygon | GeoJsonMultiPolygon, P = Record<string, unknown>> {
+  type: 'FeatureCollection';
+  features: GeoJsonFeature<G, P>[];
+}
+
+export interface BoundingBox {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+export interface CountyMetadata {
+  name: string;
+  fips: string;
+  seat: string;
+  note: string;
+  center: Coordinates;
+  bbox: BoundingBox;
+  assessorUrl: string;
+  assessorLabel: string;
+}
+
+export interface LandmarkPreset {
+  id: string;
+  name: string;
+  county: string;
+  region: string;
+  center: Coordinates;
+  zoom: number;
+  recommendedPreset: 'rivercane' | 'lidar' | 'terrain';
+  summary: string;
+}
+
+export interface CulturalPlantSpecies {
+  id: string;
+  scientificName: string;
+  commonName: string;
+  choctawContext: string;
+  category: 'Cultural Keystone & Craft' | 'Food & Forage' | 'Medicinal & Traditional' | 'Riparian & Timber';
+  roleSummary: string;
+  detectionMethod: 'Direct (LiDAR + Leaf-Off NIR)' | 'Habitat Suitability Model';
+  remoteSensingNotes: string;
+  preferredDrainage: string[];
+  floodAffinity: 'high' | 'moderate' | 'low';
+  wetlandAffinity: 'obligate' | 'facultative' | 'upland';
+  slopeRangeDeg: [number, number];
+  elevationRangeM: [number, number];
+  soilOrders: string[];
+  markerColor: string;
+}
+
+export interface TerrainSummary {
+  elevationM: number | null;
+  elevationFt: number | null;
+  slopeDeg: number | null;
+  aspectDeg: number | null;
+  aspectCardinal: string | null;
+  landformClass: string;
+  source: string;
+}
+
+export interface SoilSummary {
+  mukey: string | null;
+  musym: string | null;
+  muname: string | null;
+  componentName: string | null;
+  componentPct: number | null;
+  drainageClass: string | null;
+  hydricRating: string | null;
+  taxOrder: string | null;
+  floodFrequency: string | null;
+  waterTableDepthCm: number | null;
+  isAlluvialOrFloodplain: boolean;
+}
+
+export interface NearbyStream {
+  name: string | null;
+  fcode: number | null;
+  ftype: number | null;
+  classification: 'perennial' | 'intermittent' | 'artificial' | 'other';
+  distanceM: number;
+  permanentId: string | null;
+}
+
+export interface HydrologySummary {
+  nearestStreamDistanceM: number | null;
+  nearestPerennialDistanceM: number | null;
+  nearestNamedStream: string | null;
+  streamsWithin2km: number;
+  perennialWithin2km: number;
+  streams: NearbyStream[];
+}
+
+export interface NearbyWetland {
+  attribute: string;
+  wetlandType: string;
+  acres: number;
+  isForestedOrShrub: boolean;
+  isRiverine: boolean;
+}
+
+export interface WetlandSummary {
+  wetlandsWithin1km: number;
+  totalAcresWithin1km: number;
+  hasForestedWetland: boolean;
+  hasShrubWetland: boolean;
+  hasEmergentWetland: boolean;
+  hasRiverine: boolean;
+  dominantType: string | null;
+  wetlands: NearbyWetland[];
+}
+
+export interface PlssLocation {
+  plssId: string | null;
+  stateAbbr: string | null;
+  principalMeridianCode: string | null;
+  principalMeridianName: string | null;
+  townshipNo: string | null;
+  townshipDir: string | null;
+  rangeNo: string | null;
+  rangeDir: string | null;
+  townshipLabel: string | null;
+  section: string | null;
+  legalDescription: string | null;
+}
+
+export interface BoundaryContext {
+  inChoctawReservation: boolean;
+  tribalAreaName: string | null;
+  tribalGeoid: string | null;
+  countyName: string | null;
+  countyFips: string | null;
+}
+
+export interface GbifRecord {
+  key: number;
+  scientificName: string;
+  commonName: string | null;
+  lat: number;
+  lon: number;
+  eventDate: string | null;
+  basisOfRecord: string | null;
+  locality: string | null;
+  datasetName: string | null;
+  county: string | null;
+  coordinateUncertaintyM: number | null;
+}
+
+export interface DataSourceStatus {
+  id: string;
+  label: string;
+  agency: string;
+  status: 'ok' | 'fallback' | 'empty' | 'error';
+  message: string;
+  latencyMs: number;
+}
+
+export interface ScoreFactor {
+  id: string;
+  label: string;
+  points: number;
+  maxPoints: number;
+  rationale: string;
+}
+
+export interface ScoreBreakdown {
+  score: number;
+  tier: 'Very High' | 'High' | 'Moderate' | 'Low';
+  factors: ScoreFactor[];
+}
+
+export interface SpeciesSuitability {
+  speciesId: string;
+  scientificName: string;
+  commonName: string;
+  choctawContext: string;
+  category: CulturalPlantSpecies['category'];
+  detectionMethod: CulturalPlantSpecies['detectionMethod'];
+  score: number;
+  tier: 'Very High' | 'High' | 'Moderate' | 'Low';
+  gbifNearbyCount: number;
+  reasons: string[];
+}
+
+export interface ScoreWeights {
+  rivercane: number;
+  cultural: number;
+  feasibility: number;
+}
+
+export interface GrantProgram {
+  id: string;
+  name: string;
+  agency: string;
+  focus: string;
+  typicalMatchNote: string;
+  url: string;
+  matchCriteria: {
+    requiresWetlandOrRiparian?: boolean;
+    requiresRivercaneScore?: number;
+    requiresCulturalScore?: number;
+    requiresInReservation?: boolean;
+    minAcres?: number;
+    alwaysEligible?: boolean;
+  };
+}
+
+export interface MatchedGrant {
+  id: string;
+  name: string;
+  agency: string;
+  focus: string;
+  typicalMatchNote: string;
+  url: string;
+  matchReason: string;
+  priority: 'Strong Match' | 'Eligible' | 'Potential';
+}
+
+export interface ResearchLinks {
+  blmGloPlats: string;
+  usgsTopoView: string;
+  okMaps: string;
+  usdaWebSoilSurvey: string;
+  countyAssessor: string | null;
+  countyAssessorLabel: string | null;
+}
+
+export interface ScreeningResult {
+  coordinates: Coordinates;
+  timestamp: string;
+  terrain: TerrainSummary;
+  soil: SoilSummary;
+  hydrology: HydrologySummary;
+  wetlands: WetlandSummary;
+  plss: PlssLocation;
+  boundary: BoundaryContext;
+  gbifNearby: GbifRecord[];
+  dataSources: DataSourceStatus[];
+  rivercaneBreakdown: ScoreBreakdown;
+  culturalBreakdown: ScoreBreakdown;
+  feasibilityBreakdown: ScoreBreakdown;
+  speciesSuitability: SpeciesSuitability[];
+  compositeScore: number;
+  weights: ScoreWeights;
+  matchedGrants: MatchedGrant[];
+  dueDiligenceFlags: string[];
+  researchLinks: ResearchLinks;
+  disclaimers: string[];
+}
+
+export interface SamplePointSummary {
+  label: string;
+  coordinates: Coordinates;
+  elevationM: number | null;
+  slopeDeg: number | null;
+  muname: string | null;
+  drainageClass: string | null;
+  floodFrequency: string | null;
+  rivercaneScore: number;
+  culturalScore: number;
+}
+
+export interface ParcelScreeningResult extends ScreeningResult {
+  polygon: GeoJsonPolygon;
+  acreage: number;
+  sampleCount: number;
+  samples: SamplePointSummary[];
+  variabilityNote: string;
+}
+
+export type AcquisitionStatus =
+  | 'Identified'
+  | 'Screening'
+  | 'THPO Review'
+  | 'Grant Matching'
+  | 'Due Diligence'
+  | 'Negotiation'
+  | 'Acquired'
+  | 'Deferred';
+
+export type SensitivityTier = 'public_poc' | 'internal_acquisition' | 'thpo_restricted';
+
+export interface FeeToTrustChecklistItem {
+  id: string;
+  label: string;
+  category: 'Title & Legal' | 'Cultural & Environmental' | 'Funding' | 'BIA Filing';
+  cfrRef: string;
+  completed: boolean;
+  notes: string;
+}
+
+export interface CandidateParcel {
+  id: string;
+  name: string;
+  county: string;
+  plssDescription: string;
+  acreage: number;
+  centroid: Coordinates;
+  boundary: GeoJsonPolygon | null;
+  status: AcquisitionStatus;
+  sensitivityTier: SensitivityTier;
+  isSamplePoc: boolean;
+  compositeScore: number;
+  rivercaneScore: number;
+  culturalScore: number;
+  feasibilityScore: number;
+  screening: ScreeningResult | ParcelScreeningResult | null;
+  checklist: FeeToTrustChecklistItem[];
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -1,0 +1,36 @@
+@media print {
+  .app-header,
+  .map-toolbar,
+  .layer-dock,
+  .no-print,
+  .dialog-footer {
+    display: none !important;
+  }
+
+  body,
+  .app-shell,
+  .page-container {
+    background: #fff !important;
+    color: #000 !important;
+    padding: 0 !important;
+  }
+
+  dialog {
+    position: static !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  dialog::backdrop {
+    display: none !important;
+  }
+
+  .panel-box,
+  .doc-card,
+  .score-hero {
+    break-inside: avoid;
+    border-color: #999 !important;
+  }
+}

@@ -1,0 +1,161 @@
+import { CHOCTAW_COUNTIES, LANDMARK_PRESETS } from '@shared/choctawData.ts';
+import { BookOpen, Compass, Database, FileSpreadsheet, ShieldCheck, Sprout } from 'lucide-react';
+
+export type ActiveTab = 'map' | 'pipeline' | 'flora' | 'methodology';
+
+interface HeaderProps {
+  activeTab: ActiveTab;
+  onTabChange: (tab: ActiveTab) => void;
+  onQuickJump: (lat: number, lon: number, zoom: number, preset?: 'rivercane' | 'lidar' | 'terrain', label?: string) => void;
+  storageMode: 'supabase' | 'local';
+  isSupabaseConfigured: boolean;
+  userEmail: string | null;
+  parcelCount: number;
+  onOpenAuth: () => void;
+  onOpenSovereignty: () => void;
+}
+
+export function Header({
+  activeTab,
+  onTabChange,
+  onQuickJump,
+  storageMode,
+  isSupabaseConfigured,
+  userEmail,
+  parcelCount,
+  onOpenAuth,
+  onOpenSovereignty,
+}: HeaderProps) {
+  const handleJumpChange = (value: string) => {
+    if (!value) return;
+    const [kind, id] = value.split(':');
+    if (kind === 'landmark') {
+      const lm = LANDMARK_PRESETS.find((l) => l.id === id);
+      if (lm) {
+        onQuickJump(lm.center.lat, lm.center.lon, lm.zoom, lm.recommendedPreset, lm.name);
+        onTabChange('map');
+      }
+    } else if (kind === 'county') {
+      const c = CHOCTAW_COUNTIES.find((ct) => ct.fips === id);
+      if (c) {
+        onQuickJump(c.center.lat, c.center.lon, 11, undefined, `${c.name} County`);
+        onTabChange('map');
+      }
+    }
+  };
+
+  return (
+    <header className="app-header">
+      <div className="brand-group">
+        <div className="brand-mark" aria-hidden="true">
+          <Compass size={20} strokeWidth={2} />
+        </div>
+        <div className="brand-title">
+          <h1>CLTMPR</h1>
+          <span className="brand-subtitle">Choctaw Nation Land Screening PoC</span>
+        </div>
+      </div>
+
+      <nav className="primary-nav" aria-label="Primary" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'map'}
+          className="nav-tab"
+          onClick={() => onTabChange('map')}
+        >
+          <Compass size={15} aria-hidden="true" />
+          <span>Map Explorer</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'pipeline'}
+          className="nav-tab"
+          onClick={() => onTabChange('pipeline')}
+        >
+          <FileSpreadsheet size={15} aria-hidden="true" />
+          <span>Pipeline ({parcelCount})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'flora'}
+          className="nav-tab"
+          onClick={() => onTabChange('flora')}
+        >
+          <Sprout size={15} aria-hidden="true" />
+          <span>Cultural Flora</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'methodology'}
+          className="nav-tab"
+          onClick={() => onTabChange('methodology')}
+        >
+          <BookOpen size={15} aria-hidden="true" />
+          <span>Methodology</span>
+        </button>
+      </nav>
+
+      <div className="header-controls">
+        <label htmlFor="quick-jump-select" className="visually-hidden">
+          Jump to study area or county
+        </label>
+        <select
+          id="quick-jump-select"
+          className="quick-jump-select"
+          defaultValue=""
+          onChange={(e) => {
+            handleJumpChange(e.target.value);
+            e.target.value = '';
+          }}
+        >
+          <option value="">Jump to county or corridor…</option>
+          <optgroup label="Study Corridors">
+            {LANDMARK_PRESETS.map((lm) => (
+              <option key={lm.id} value={`landmark:${lm.id}`}>
+                {lm.name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="10.5 Reservation Counties">
+            {CHOCTAW_COUNTIES.map((c) => (
+              <option key={c.fips} value={`county:${c.fips}`}>
+                {c.name} County ({c.seat})
+              </option>
+            ))}
+          </optgroup>
+        </select>
+
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={onOpenSovereignty}
+          title="Public Data & Indigenous Data Sovereignty Guardrails"
+        >
+          <ShieldCheck size={14} aria-hidden="true" />
+          <span>Public PoC</span>
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={onOpenAuth}
+        >
+          <Database size={14} aria-hidden="true" />
+          <span>
+            {userEmail
+              ? userEmail.split('@')[0]
+              : storageMode === 'supabase'
+                ? 'Supabase'
+                : isSupabaseConfigured
+                  ? 'Sign In'
+                  : 'Local Mode'}
+          </span>
+        </button>
+      </div>
+    </header>
+  );
+}
