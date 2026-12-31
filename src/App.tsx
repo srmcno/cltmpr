@@ -1,7 +1,10 @@
 import { DEFAULT_SCORE_WEIGHTS, createDefaultFeeToTrustChecklist } from '@shared/choctawData.ts';
+import { isValidFiniteCoord, isWithinOklahomaBounds } from '@shared/geometry.ts';
 import { computeCompositeScore } from '@shared/scoring.ts';
 import type {
+  AcquisitionStatus,
   CandidateParcel,
+  ElevationTransectResult,
   GbifRecord,
   GeoJsonFeatureCollection,
   GeoJsonPolygon,
@@ -10,30 +13,44 @@ import type {
   ScoreWeights,
   ScreeningResult,
 } from '@shared/types.ts';
-import { AuthDialog } from './components/AuthDialog.tsx';
-import { CompareParcelsDialog } from './components/CompareParcelsDialog.tsx';
-import { ContactSheetDialog } from './components/ContactSheetDialog.tsx';
-import { FloraGuideView } from './components/FloraGuideView.tsx';
 import { Header, type ActiveTab } from './components/Header.tsx';
 import { InspectorPanel } from './components/InspectorPanel.tsx';
 import { MapWorkspace, type ScreeningPresetId } from './components/MapWorkspace.tsx';
-import { MethodologyView } from './components/MethodologyView.tsx';
-import { ParcelDossierDialog } from './components/ParcelDossierDialog.tsx';
-import { PipelineView } from './components/PipelineView.tsx';
-import { SovereigntyDialog } from './components/SovereigntyDialog.tsx';
-import { apiFetchBoundary, apiFetchGbifSpecies, apiScreenParcel, apiScreenPoint } from './lib/api.ts';
+import {
+  apiElevationProfile,
+  apiFetchBoundary,
+  apiFetchGbifSpecies,
+  apiScreenParcel,
+  apiScreenPoint,
+  apiSnapPlss,
+} from './lib/api.ts';
 import { deleteParcel, loadParcels, resetSampleParcels, saveParcel } from './lib/storage.ts';
 import { isSupabaseConfigured, supabase } from './lib/supabase.ts';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+
+const PipelineView = lazy(() => import('./components/PipelineView.tsx').then((m) => ({ default: m.PipelineView })));
+const FloraGuideView = lazy(() => import('./components/FloraGuideView.tsx').then((m) => ({ default: m.FloraGuideView })));
+const MethodologyView = lazy(() => import('./components/MethodologyView.tsx').then((m) => ({ default: m.MethodologyView })));
+const ParcelDossierDialog = lazy(() => import('./components/ParcelDossierDialog.tsx').then((m) => ({ default: m.ParcelDossierDialog })));
+const ContactSheetDialog = lazy(() => import('./components/ContactSheetDialog.tsx').then((m) => ({ default: m.ContactSheetDialog })));
+const CompareParcelsDialog = lazy(() => import('./components/CompareParcelsDialog.tsx').then((m) => ({ default: m.CompareParcelsDialog })));
+const AuthDialog = lazy(() => import('./components/AuthDialog.tsx').then((m) => ({ default: m.AuthDialog })));
+const SovereigntyDialog = lazy(() => import('./components/SovereigntyDialog.tsx').then((m) => ({ default: m.SovereigntyDialog })));
 
 const THEME_KEY = 'cltmpr_theme_v2';
 
 const TAB_TITLES: Record<ActiveTab, string> = {
-  map: 'Map Explorer | CLTMPR — Choctaw Nation Land Screening',
-  pipeline: 'Acquisition Pipeline | CLTMPR — Choctaw Nation Land Screening',
-  flora: 'Cultural Flora Guide | CLTMPR — Choctaw Nation Land Screening',
-  methodology: 'Methodology & Sovereignty | CLTMPR — Choctaw Nation Land Screening',
+  map: 'Map Explorer | CLTMPR — Choctaw Nation Tribal Land Reclamation',
+  pipeline: 'Reclamation Pipeline | CLTMPR — Choctaw Nation Tribal Land Reclamation',
+  flora: 'Cultural Flora Guide | CLTMPR — Choctaw Nation Tribal Land Reclamation',
+  methodology: 'Methodology & Sovereignty | CLTMPR — Choctaw Nation Tribal Land Reclamation',
 };
+
+const VALID_TABS: ActiveTab[] = ['map', 'pipeline', 'flora', 'methodology'];
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException ? err.name === 'AbortError' : err instanceof Error && err.name === 'AbortError';
+}
 
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -55,6 +72,9 @@ export default function App() {
   const [loadingLabel, setLoadingLabel] = useState('');
   const [screeningError, setScreeningError] = useState<string | null>(null);
 
+  const [transectProfile, setTransectProfile] = useState<ElevationTransectResult | null>(null);
+  const [transectLoading, setTransectLoading] = useState(false);
+
   const [gbifSpecies, setGbifSpecies] = useState('Arundinaria gigantea');
   const [gbifRecords, setGbifRecords] = useState<GbifRecord[]>([]);
 
@@ -71,9 +91,13 @@ export default function App() {
   const [compareList, setCompareList] = useState<CandidateParcel[]>([]);
   const [contactSheetOpen, setContactSheetOpen] = useState(false);
   const [reScreeningId, setReScreeningId] = useState<string | null>(null);
+  const [batchScreening, setBatchScreening] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [sovereigntyOpen, setSovereigntyOpen] = useState(false);
   const [announcement, setAnnouncement] = useState('');
+
+  const screenAbortRef = useRef<AbortController | null>(null);
+  const deepLinkHandledRef = useRef(false);
 
   const announce = useCallback((msg: string) => setAnnouncement(msg), []);
 
@@ -89,6 +113,8 @@ export default function App() {
   useEffect(() => {
     document.title = TAB_TITLES[activeTab];
   }, [activeTab]);
+
+  useEffect(() => () => screenAbortRef.current?.abort(), []);
 
   const refreshParcels = useCallback(async () => {
     const res = await loadParcels();
@@ -115,26 +141,40 @@ export default function App() {
   }, [refreshParcels, refreshAuth]);
 
   useEffect(() => {
-    apiFetchGbifSpecies(gbifSpecies)
+    const ctrl = new AbortController();
+    apiFetchGbifSpecies(gbifSpecies, ctrl.signal)
       .then((res) => setGbifRecords(res.records))
-      .catch(() => setGbifRecords([]));
+      .catch((err) => {
+        if (!isAbortError(err)) setGbifRecords([]);
+      });
+    return () => ctrl.abort();
   }, [gbifSpecies]);
+
+  const startNewScreenAbort = () => {
+    screenAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    screenAbortRef.current = ctrl;
+    return ctrl;
+  };
 
   const handleScreenPoint = useCallback(
     async (lat: number, lon: number) => {
+      const ctrl = startNewScreenAbort();
       setScreeningLoading(true);
       setScreeningError(null);
-      setLoadingLabel(`Screening ${lat.toFixed(4)}°N, ${Math.abs(lon).toFixed(4)}°W…`);
+      setLoadingLabel(`Screening ${lat.toFixed(4)}°N, ${Math.abs(lon).toFixed(4)}°W across 15 public APIs…`);
       try {
-        const res = await apiScreenPoint(lat, lon, weights);
+        const res = await apiScreenPoint(lat, lon, weights, 0, ctrl.signal);
         setScreeningResult(res);
+        setTransectProfile(null);
         announce(`Screened ${res.boundary.countyName ?? 'Oklahoma'} site. Composite score ${res.compositeScore} out of 100.`);
       } catch (err) {
+        if (isAbortError(err)) return;
         const msg = err instanceof Error ? err.message : 'Unable to screen selected point.';
         setScreeningError(msg);
         announce(`Screening error: ${msg}`);
       } finally {
-        setScreeningLoading(false);
+        if (screenAbortRef.current === ctrl) setScreeningLoading(false);
       }
     },
     [weights, announce],
@@ -142,23 +182,123 @@ export default function App() {
 
   const handlePolygonCompleted = useCallback(
     async (polygon: GeoJsonPolygon) => {
+      const ctrl = startNewScreenAbort();
       setScreeningLoading(true);
       setScreeningError(null);
-      setLoadingLabel('Running geodesic area & multi-point interior screening across 11 public APIs…');
+      setLoadingLabel('Running geodesic area & multi-point interior screening across 15 public APIs…');
       try {
-        const res = await apiScreenParcel(polygon, weights);
+        const res = await apiScreenParcel(polygon, weights, ctrl.signal);
         setScreeningResult(res);
+        setTransectProfile(null);
         announce(`Tract screened (${res.acreage.toFixed(1)} acres). Composite score ${res.compositeScore}/100.`);
       } catch (err) {
+        if (isAbortError(err)) return;
         const msg = err instanceof Error ? err.message : 'Unable to screen drawn tract.';
         setScreeningError(msg);
         announce(`Tract screening error: ${msg}`);
       } finally {
-        setScreeningLoading(false);
+        if (screenAbortRef.current === ctrl) setScreeningLoading(false);
       }
     },
     [weights, announce],
   );
+
+  const handleSnapPlss = useCallback(
+    async (lat: number, lon: number, level: 'aliquot' | 'section' = 'aliquot') => {
+      const ctrl = startNewScreenAbort();
+      setScreeningLoading(true);
+      setScreeningError(null);
+      setLoadingLabel(
+        `Snapping Dawes-era ${level === 'aliquot' ? '40-ac PLSS aliquot' : '640-ac PLSS section'} boundary & screening 15 APIs…`,
+      );
+      try {
+        const snapped = await apiSnapPlss(lat, lon, level, ctrl.signal);
+        const res = await apiScreenParcel(snapped.polygon, weights, ctrl.signal);
+        const merged: ParcelScreeningResult = {
+          ...res,
+          plss: {
+            ...res.plss,
+            legalDescription: snapped.legalLabel || res.plss.legalDescription,
+          },
+        };
+        setScreeningResult(merged);
+        setTransectProfile(null);
+        announce(`Snapped ${snapped.legalLabel} (${merged.acreage.toFixed(1)} ac). Composite score ${merged.compositeScore}/100.`);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        const msg = err instanceof Error ? err.message : 'Unable to snap PLSS boundary.';
+        setScreeningError(msg);
+        announce(`PLSS snap error: ${msg}`);
+      } finally {
+        if (screenAbortRef.current === ctrl) setScreeningLoading(false);
+      }
+    },
+    [weights, announce],
+  );
+
+  const handleRunTransect = useCallback(
+    async (coords: [number, number][]) => {
+      if (coords.length < 2) return;
+      setTransectLoading(true);
+      announce('Sampling bare-earth USGS 3DEP LiDAR elevation profile…');
+      try {
+        const profile = await apiElevationProfile(coords);
+        setTransectProfile(profile);
+        announce(`Elevation transect ready: ${profile.totalDistanceFt} ft, ${profile.reliefFt} ft relief.`);
+      } catch (err) {
+        announce(`Transect failed: ${err instanceof Error ? err.message : 'network error'}`);
+      } finally {
+        setTransectLoading(false);
+      }
+    },
+    [announce],
+  );
+
+  const handleRunQuickTransect = useCallback(() => {
+    if (!screeningResult) return;
+    const { lat, lon } = screeningResult.coordinates;
+    // ~600 m W-E transect centered on the active screening site
+    const dLon = 0.0033;
+    void handleRunTransect([
+      [lon - dLon, lat],
+      [lon + dLon, lat],
+    ]);
+  }, [screeningResult, handleRunTransect]);
+
+  const handleCopyShareLink = useCallback(async () => {
+    if (!screeningResult) return;
+    const { lat, lon } = screeningResult.coordinates;
+    const url = new URL(window.location.href);
+    url.searchParams.set('lat', lat.toFixed(5));
+    url.searchParams.set('lon', lon.toFixed(5));
+    url.searchParams.set('z', '14');
+    url.searchParams.set('tab', 'map');
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      announce('Copied shareable map deep link to clipboard.');
+    } catch {
+      announce('Could not access clipboard — copy URL from browser bar.');
+    }
+  }, [screeningResult, announce]);
+
+  // One-time deep-link initialization (?lat=&lon=&z=&tab=)
+  useEffect(() => {
+    if (deepLinkHandledRef.current) return;
+    deepLinkHandledRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab') as ActiveTab | null;
+    if (tabParam && VALID_TABS.includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+    const lat = Number(params.get('lat'));
+    const lon = Number(params.get('lon'));
+    const zRaw = Number(params.get('z'));
+    const zoom = Number.isFinite(zRaw) && zRaw >= 6 && zRaw <= 20 ? zRaw : 14;
+    if (params.has('lat') && params.has('lon') && isValidFiniteCoord(lat, lon) && isWithinOklahomaBounds(lat, lon)) {
+      setFocusTarget({ lat, lon, zoom, nonce: Date.now() });
+      void handleScreenPoint(lat, lon);
+    }
+  }, [handleScreenPoint]);
 
   const handleSaveFromScreening = useCallback(
     async (res: ScreeningResult | ParcelScreeningResult) => {
@@ -171,6 +311,7 @@ export default function App() {
         id: `parcel-${Date.now()}`,
         name: `${county} ${isTract ? `${res.acreage.toFixed(1)} ac` : 'Site'} ${riverLabel}`,
         county,
+        historicDistrict: res.historicDistrict?.district,
         plssDescription: res.plss.legalDescription ?? '',
         acreage: isTract ? res.acreage : 0,
         centroid: res.coordinates,
@@ -182,6 +323,7 @@ export default function App() {
         rivercaneScore: res.rivercaneBreakdown.score,
         culturalScore: res.culturalBreakdown.score,
         feasibilityScore: res.feasibilityBreakdown.score,
+        estimatedPricePerAcre: 3400,
         screening: res,
         checklist: createDefaultFeeToTrustChecklist(),
         localContextLabels: res.culturalBreakdown.score >= 70 ? ['tk-cs'] : [],
@@ -192,7 +334,7 @@ export default function App() {
       const saved = await saveParcel(parcel);
       await refreshParcels();
       setActiveDossier(saved);
-      announce(`Saved "${saved.name}" to acquisition pipeline.`);
+      announce(`Saved "${saved.name}" to Tribal Land Reclamation pipeline.`);
     },
     [weights, refreshParcels, announce],
   );
@@ -207,6 +349,7 @@ export default function App() {
         const updated: CandidateParcel = {
           ...parcel,
           county: fresh.boundary.countyName ?? parcel.county,
+          historicDistrict: fresh.historicDistrict?.district ?? parcel.historicDistrict,
           plssDescription: fresh.plss.legalDescription ?? parcel.plssDescription,
           compositeScore: computeCompositeScore(fresh.rivercaneBreakdown.score, fresh.culturalBreakdown.score, fresh.feasibilityBreakdown.score, weights),
           rivercaneScore: fresh.rivercaneBreakdown.score,
@@ -227,6 +370,64 @@ export default function App() {
       }
     },
     [weights, refreshParcels, activeDossier?.id, announce],
+  );
+
+  const handleBatchImported = useCallback(
+    async (imported: CandidateParcel[]) => {
+      if (imported.length === 0) return;
+      for (const p of imported) {
+        await saveParcel({ ...p, estimatedPricePerAcre: p.estimatedPricePerAcre ?? 3400 });
+      }
+      await refreshParcels();
+      announce(`Imported ${imported.length} candidate tract(s) into the pipeline.`);
+    },
+    [refreshParcels, announce],
+  );
+
+  const handleBatchScreenUnscreened = useCallback(async () => {
+    const targets = parcels.filter((p) => !p.screening);
+    if (targets.length === 0) return;
+    setBatchScreening(true);
+    let done = 0;
+    try {
+      for (const p of targets) {
+        try {
+          const fresh = p.boundary
+            ? await apiScreenParcel(p.boundary, weights)
+            : await apiScreenPoint(p.centroid.lat, p.centroid.lon, weights, p.acreage);
+          await saveParcel({
+            ...p,
+            county: fresh.boundary.countyName ?? p.county,
+            historicDistrict: fresh.historicDistrict?.district ?? p.historicDistrict,
+            plssDescription: fresh.plss.legalDescription ?? p.plssDescription,
+            compositeScore: computeCompositeScore(fresh.rivercaneBreakdown.score, fresh.culturalBreakdown.score, fresh.feasibilityBreakdown.score, weights),
+            rivercaneScore: fresh.rivercaneBreakdown.score,
+            culturalScore: fresh.culturalBreakdown.score,
+            feasibilityScore: fresh.feasibilityBreakdown.score,
+            screening: fresh,
+            updatedAt: new Date().toISOString(),
+          });
+          done++;
+        } catch {
+          // Continue screening remaining tracts
+        }
+      }
+      await refreshParcels();
+      announce(`Batch screened ${done} of ${targets.length} previously unscreened tract(s).`);
+    } finally {
+      setBatchScreening(false);
+    }
+  }, [parcels, weights, refreshParcels, announce]);
+
+  const handleQuickStatusChange = useCallback(
+    async (parcelId: string, status: AcquisitionStatus) => {
+      const target = parcels.find((p) => p.id === parcelId);
+      if (!target) return;
+      await saveParcel({ ...target, status, updatedAt: new Date().toISOString() });
+      await refreshParcels();
+      announce(`Moved "${target.name}" to ${status}.`);
+    },
+    [parcels, refreshParcels, announce],
   );
 
   const handleQuickJump = useCallback(
@@ -256,7 +457,7 @@ export default function App() {
   );
 
   return (
-    <div className="app-shell">
+    <div className={activeTab === 'map' ? 'app-shell app-shell-map' : 'app-shell'}>
       <a href="#main-content" className="skip-link visually-hidden">Skip to main content</a>
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
 
@@ -287,7 +488,10 @@ export default function App() {
               focusTarget={focusTarget}
               requestedPreset={requestedPreset}
               onPointSelected={(lat, lon) => void handleScreenPoint(lat, lon)}
+              onSnapPlssRequested={(lat, lon, level) => void handleSnapPlss(lat, lon, level)}
               onPolygonCompleted={(poly) => void handlePolygonCompleted(poly)}
+              onBatchImported={(items) => void handleBatchImported(items)}
+              onRunTransect={(coords) => void handleRunTransect(coords)}
               onOpenParcelDossier={(p) => setActiveDossier(p)}
               onAnnounce={announce}
             />
@@ -303,68 +507,86 @@ export default function App() {
               onSwitchToLidar={() => setRequestedPreset({ id: 'lidar', nonce: Date.now() })}
               onOpenContactSheet={() => setContactSheetOpen(true)}
               onHighlightSpecies={handleHighlightSpecies}
+              transectProfile={transectProfile}
+              transectLoading={transectLoading}
+              onClearTransect={() => setTransectProfile(null)}
+              onRunQuickTransect={handleRunQuickTransect}
+              onSnapAliquotAtCurrent={() => {
+                if (screeningResult) {
+                  void handleSnapPlss(screeningResult.coordinates.lat, screeningResult.coordinates.lon, 'aliquot');
+                }
+              }}
+              onCopyShareLink={() => void handleCopyShareLink()}
             />
           </div>
         )}
 
-        {activeTab === 'pipeline' && (
-          <PipelineView
-            parcels={parcels}
-            onOpenDossier={(p) => setActiveDossier(p)}
-            onFocusOnMap={(p) => {
-              setActiveTab('map');
-              handleQuickJump(p.centroid.lat, p.centroid.lon, 13, undefined, p.name);
-              if (p.screening) setScreeningResult(p.screening);
-            }}
-            onResetSamples={() => {
-              setParcels(resetSampleParcels());
-              announce('Restored 4 Choctaw Nation sample PoC tracts.');
-            }}
-            onReScreenParcel={(p) => void handleReScreenParcel(p)}
-            onCompareSelected={(selected) => setCompareList(selected)}
-            reScreeningId={reScreeningId}
-          />
-        )}
+        <Suspense fallback={null}>
+          {activeTab === 'pipeline' && (
+            <PipelineView
+              parcels={parcels}
+              onOpenDossier={(p) => setActiveDossier(p)}
+              onFocusOnMap={(p) => {
+                setActiveTab('map');
+                handleQuickJump(p.centroid.lat, p.centroid.lon, 13, undefined, p.name);
+                if (p.screening) setScreeningResult(p.screening);
+              }}
+              onResetSamples={() => {
+                setParcels(resetSampleParcels());
+                announce('Restored 4 Choctaw Nation sample PoC tracts.');
+              }}
+              onReScreenParcel={(p) => void handleReScreenParcel(p)}
+              onCompareSelected={(selected) => setCompareList(selected)}
+              reScreeningId={reScreeningId}
+              onImportParcels={(items) => void handleBatchImported(items)}
+              onBatchScreenUnscreened={() => void handleBatchScreenUnscreened()}
+              onQuickStatusChange={(id, status) => void handleQuickStatusChange(id, status)}
+              batchScreening={batchScreening}
+            />
+          )}
 
-        {activeTab === 'flora' && <FloraGuideView onHighlightOnMap={handleHighlightSpecies} />}
-        {activeTab === 'methodology' && <MethodologyView />}
+          {activeTab === 'flora' && <FloraGuideView onHighlightOnMap={handleHighlightSpecies} />}
+          {activeTab === 'methodology' && <MethodologyView />}
+        </Suspense>
       </main>
 
-      <ParcelDossierDialog
-        parcel={activeDossier}
-        onClose={() => setActiveDossier(null)}
-        onSave={async (updated) => {
-          await saveParcel(updated);
-          await refreshParcels();
-          announce(`Saved changes to "${updated.name}".`);
-        }}
-        onDelete={async (id) => {
-          await deleteParcel(id);
-          await refreshParcels();
-          announce('Removed candidate tract from pipeline.');
-        }}
-        onFocusOnMap={(p) => {
-          setActiveTab('map');
-          handleQuickJump(p.centroid.lat, p.centroid.lon, 13, undefined, p.name);
-        }}
-        onReScreen={(p) => void handleReScreenParcel(p)}
-        reScreening={reScreeningId === activeDossier?.id}
-      />
+      <Suspense fallback={null}>
+        <ParcelDossierDialog
+          parcel={activeDossier}
+          onClose={() => setActiveDossier(null)}
+          onSave={async (updated) => {
+            await saveParcel(updated);
+            await refreshParcels();
+            announce(`Saved changes to "${updated.name}".`);
+          }}
+          onDelete={async (id) => {
+            await deleteParcel(id);
+            await refreshParcels();
+            announce('Removed candidate tract from pipeline.');
+          }}
+          onFocusOnMap={(p) => {
+            setActiveTab('map');
+            handleQuickJump(p.centroid.lat, p.centroid.lon, 13, undefined, p.name);
+          }}
+          onReScreen={(p) => void handleReScreenParcel(p)}
+          reScreening={reScreeningId === activeDossier?.id}
+        />
 
-      <ContactSheetDialog
-        result={screeningResult}
-        open={contactSheetOpen}
-        onClose={() => setContactSheetOpen(false)}
-      />
+        <ContactSheetDialog
+          result={screeningResult}
+          open={contactSheetOpen}
+          onClose={() => setContactSheetOpen(false)}
+        />
 
-      <CompareParcelsDialog
-        parcels={compareList}
-        open={compareList.length >= 2}
-        onClose={() => setCompareList([])}
-      />
+        <CompareParcelsDialog
+          parcels={compareList}
+          open={compareList.length >= 2}
+          onClose={() => setCompareList([])}
+        />
 
-      <AuthDialog open={authOpen} userEmail={userEmail} onClose={() => setAuthOpen(false)} onAuthChanged={() => void refreshAuth()} />
-      <SovereigntyDialog open={sovereigntyOpen} onClose={() => setSovereigntyOpen(false)} />
+        <AuthDialog open={authOpen} userEmail={userEmail} onClose={() => setAuthOpen(false)} onAuthChanged={() => void refreshAuth()} />
+        <SovereigntyDialog open={sovereigntyOpen} onClose={() => setSovereigntyOpen(false)} />
+      </Suspense>
     </div>
   );
 }

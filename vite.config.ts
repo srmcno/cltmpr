@@ -18,5 +18,14 @@ export default defineConfig({
   build: {
     target: 'esnext',
     outDir: 'dist',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          leaflet: ['leaflet'],
+          'google-maps': ['@vis.gl/react-google-maps'],
+          supabase: ['@supabase/supabase-js'],
+        },
+      },
+    },
   },
 });

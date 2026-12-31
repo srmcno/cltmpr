@@ -202,10 +202,10 @@ export const LANDMARK_PRESETS: LandmarkPreset[] = [
     name: 'Kiamichi River Bottomlands',
     county: 'Pushmataha',
     region: 'Antlers / Moyers Reach',
-    center: { lat: 34.2304, lon: -95.6202 },
-    zoom: 13,
+    center: { lat: 34.2392, lon: -95.579 },
+    zoom: 14,
     recommendedPreset: 'rivercane',
-    summary: 'Wide alluvial floodplain along the Kiamichi River with remnant riparian woodland and wetland pockets.',
+    summary: 'Forested alluvial floodplain along the Kiamichi River east of Antlers with remnant riparian woodland and wetland pockets.',
   },
   {
     id: 'mountain-fork',
@@ -319,15 +319,18 @@ export const CHOCTAW_BOUNDARY_FALLBACK: GeoJsonFeatureCollection = {
 };
 
 /**
- * 10 Choctaw culturally significant plant species for screening & field prioritization.
- * Note: Direct satellite/LiDAR detection is practical primarily for dense evergreen
- * stands of Giant Rivercane; understory/herbaceous species require habitat suitability modeling.
+ * 15 Choctaw culturally significant plant species for screening & field prioritization.
+ * Includes verified GBIF usageKeys (enabling single-request batched API queries),
+ * authentic Choctaw names where documented, and seasonal survey/stewardship windows.
  */
 export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
   {
     id: 'rivercane',
     scientificName: 'Arundinaria gigantea',
     commonName: 'Giant Rivercane',
+    choctawName: 'Oski / Uske',
+    gbifTaxonKey: 2705964,
+    seasonalWindow: 'Winter (Leaf-Off)',
     choctawContext: 'Oski / Uske — foundational to traditional split-cane basketry, blowguns, flutes, and riparian stabilization.',
     category: 'Cultural Keystone & Craft',
     roleSummary: 'Critically reduced (>98% loss regionally). Dense canebrakes filter up to 100% of nitrogen runoff across ~50 ft buffers and anchor eroding streambanks.',
@@ -345,6 +348,8 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     id: 'american-lotus',
     scientificName: 'Nelumbo lutea',
     commonName: 'American Lotus',
+    gbifTaxonKey: 7503234,
+    seasonalWindow: 'Summer',
     choctawContext: 'Traditional aquatic food plant — starchy tubers and edible seeds gathered from quiet backwaters and oxbows.',
     category: 'Food & Forage',
     roleSummary: 'Iconic wetland emergent species indicating intact sloughs, oxbow lakes, and low-energy riverine margins.',
@@ -362,7 +367,10 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     id: 'sassafras',
     scientificName: 'Sassafras albidum',
     commonName: 'Sassafras',
-    choctawContext: 'Komi / filé — dried, pounded leaves produce filé powder and traditional teas and tonics.',
+    choctawName: 'Kofi',
+    gbifTaxonKey: 3034002,
+    seasonalWindow: 'Spring',
+    choctawContext: 'Kofi / filé — dried, pounded leaves produce filé powder and traditional teas and tonics.',
     category: 'Medicinal & Traditional',
     roleSummary: 'Aromatic understory tree thriving along sandy woodland edges, old terraces, and well-drained slopes.',
     detectionMethod: 'Habitat Suitability Model',
@@ -379,7 +387,10 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     id: 'persimmon',
     scientificName: 'Diospyros virginiana',
     commonName: 'Common Persimmon',
-    choctawContext: 'Uko / traditional sweet autumn fruit used historically in breads, drying cakes, and forage management.',
+    choctawName: 'Onkof',
+    gbifTaxonKey: 3032986,
+    seasonalWindow: 'Autumn (Mast)',
+    choctawContext: 'Onkof / traditional sweet autumn fruit used historically in breads, drying cakes, and forage management.',
     category: 'Food & Forage',
     roleSummary: 'Adaptable native fruit tree abundant on old-field edges, alluvial benches, and transitional prairie-woods.',
     detectionMethod: 'Habitat Suitability Model',
@@ -396,7 +407,10 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     id: 'wild-onion',
     scientificName: 'Allium canadense',
     commonName: 'Wild Onion',
-    choctawContext: 'Spring traditional food harvested for community dinners and seasonal gatherings across Choctaw Nation.',
+    choctawName: 'Shachukna',
+    gbifTaxonKey: 2855611,
+    seasonalWindow: 'Spring',
+    choctawContext: 'Shachukna — spring traditional food harvested for community dinners and seasonal gatherings across Choctaw Nation.',
     category: 'Food & Forage',
     roleSummary: 'Herbaceous spring perennial common in moist meadows, prairie swales, open woods, and gentle creek bottoms.',
     detectionMethod: 'Habitat Suitability Model',
@@ -413,6 +427,8 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     id: 'pawpaw',
     scientificName: 'Asimina triloba',
     commonName: 'Pawpaw',
+    gbifTaxonKey: 3158040,
+    seasonalWindow: 'Autumn (Mast)',
     choctawContext: 'Traditional late-summer fruit and inner bark fiber source found in shaded rich bottomlands.',
     category: 'Food & Forage',
     roleSummary: 'Understory tree diagnostic of mature, deep-soil mesic hardwood terraces and unplowed creek benches.',
@@ -430,7 +446,10 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     id: 'native-pecan',
     scientificName: 'Carya illinoinensis',
     commonName: 'Native Pecan',
-    choctawContext: 'Oksak — vital high-calorie autumn nut crop managed historically in bottomland groves along Red, Kiamichi, and Little Rivers.',
+    choctawName: 'Oksak Falaa',
+    gbifTaxonKey: 3054289,
+    seasonalWindow: 'Autumn (Mast)',
+    choctawContext: 'Oksak Falaa — vital high-calorie autumn nut crop managed historically in bottomland groves along Red, Kiamichi, and Little Rivers.',
     category: 'Riparian & Timber',
     roleSummary: 'Long-lived mast tree signaling deep, fertile, occasionally flooded alluvial silt/clay loams.',
     detectionMethod: 'Habitat Suitability Model',
@@ -447,6 +466,9 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     id: 'black-walnut',
     scientificName: 'Juglans nigra',
     commonName: 'Black Walnut',
+    choctawName: 'Oksak Hilha / Haha',
+    gbifTaxonKey: 3054357,
+    seasonalWindow: 'Autumn (Mast)',
     choctawContext: 'Traditional nut harvest, deep brown natural dye for split-cane basketry, and prized hardwood.',
     category: 'Cultural Keystone & Craft',
     roleSummary: 'Indicator of fertile, deep, well-drained creek-bottom and terrace soils — often co-occurs with rich archaeological contexts.',
@@ -464,7 +486,10 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     id: 'smooth-sumac',
     scientificName: 'Rhus glabra',
     commonName: 'Smooth Sumac',
-    choctawContext: 'Traditional tart berry beverage, medicinal uses, and natural reddish dye material.',
+    choctawName: 'Bashukchi',
+    gbifTaxonKey: 3190544,
+    seasonalWindow: 'Summer',
+    choctawContext: 'Bashukchi — traditional tart berry beverage, medicinal uses, and natural reddish dye material.',
     category: 'Medicinal & Traditional',
     roleSummary: 'Sun-loving shrub colonizing upland margins, rocky ridges, prairie-forest ecotones, and prescribed-fire landscapes.',
     detectionMethod: 'Habitat Suitability Model',
@@ -481,6 +506,8 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     id: 'pale-coneflower',
     scientificName: 'Echinacea pallida',
     commonName: 'Pale Purple Coneflower',
+    gbifTaxonKey: 3150919,
+    seasonalWindow: 'Summer',
     choctawContext: 'Important traditional medicinal prairie forb associated with healthy tallgrass and glade remnants.',
     category: 'Medicinal & Traditional',
     roleSummary: 'Indicator of unplowed native prairie, savanna, or limestone/rocky glade habitat with high conservation priority.',
@@ -494,7 +521,245 @@ export const CHOCTAW_CULTURAL_SPECIES: CulturalPlantSpecies[] = [
     soilOrders: ['Mollisols', 'Alfisols', 'Ultisols'],
     markerColor: '#7A5478',
   },
+  {
+    id: 'bois-darc',
+    scientificName: 'Maclura pomifera',
+    commonName: "Bois d'Arc (Osage Orange)",
+    choctawName: 'Iti Katik',
+    gbifTaxonKey: 2984580,
+    seasonalWindow: 'Autumn (Mast)',
+    choctawContext: 'Iti Katik — premier traditional bow wood, yellow-gold basketry dye from bark/heartwood, and durable post timber.',
+    category: 'Cultural Keystone & Craft',
+    roleSummary: 'Classic Red River & limestone-margin tree valued historically across Southeastern Oklahoma trade routes.',
+    detectionMethod: 'Habitat Suitability Model',
+    remoteSensingNotes: 'Modeled via deep fertile alluvial terraces and calcareous bottomland-to-upland margins near perennial rivers.',
+    preferredDrainage: ['Well drained', 'Moderately well drained'],
+    floodAffinity: 'moderate',
+    wetlandAffinity: 'facultative',
+    slopeRangeDeg: [0, 8],
+    elevationRangeM: [90, 320],
+    soilOrders: ['Mollisols', 'Vertisols', 'Alfisols', 'Inceptisols'],
+    markerColor: '#A67D1A',
+  },
+  {
+    id: 'white-oak',
+    scientificName: 'Quercus alba',
+    commonName: 'White Oak',
+    choctawName: 'Chiskilik / Nusapi',
+    gbifTaxonKey: 2879737,
+    seasonalWindow: 'Autumn (Mast)',
+    choctawContext: 'Chiskilik / Nusapi — straight-grained saplings used for split-oak basketry splints and sweet low-tannin acorn mast.',
+    category: 'Cultural Keystone & Craft',
+    roleSummary: 'Foundation mast and craft species of mature, unfragmented Ouachita upland-to-terrace hardwood forests.',
+    detectionMethod: 'Habitat Suitability Model',
+    remoteSensingNotes: 'Evaluated through intact tree canopy %, well-drained Ultisol/Alfisol soils, and gentle-to-moderate forested ridges.',
+    preferredDrainage: ['Well drained', 'Moderately well drained'],
+    floodAffinity: 'low',
+    wetlandAffinity: 'upland',
+    slopeRangeDeg: [1, 16],
+    elevationRangeM: [120, 480],
+    soilOrders: ['Ultisols', 'Alfisols', 'Inceptisols'],
+    markerColor: '#586A42',
+  },
+  {
+    id: 'shagbark-hickory',
+    scientificName: 'Carya ovata',
+    commonName: 'Shagbark Hickory',
+    choctawName: 'Oksak',
+    gbifTaxonKey: 3054296,
+    seasonalWindow: 'Autumn (Mast)',
+    choctawContext: 'Oksak — traditional staple nut for Choctaw hickory soup/bread foodways and tough resilient tool handles.',
+    category: 'Food & Forage',
+    roleSummary: 'Long-lived canopy hardwood diagnostic of intact mesic benches and old-growth terrace remnants.',
+    detectionMethod: 'Habitat Suitability Model',
+    remoteSensingNotes: 'Modeled via moist loamy terrace soils, moderate drainage, intact canopy cover, and proximity to creek bottoms.',
+    preferredDrainage: ['Moderately well drained', 'Well drained'],
+    floodAffinity: 'moderate',
+    wetlandAffinity: 'facultative',
+    slopeRangeDeg: [0, 11],
+    elevationRangeM: [100, 420],
+    soilOrders: ['Alfisols', 'Inceptisols', 'Ultisols', 'Mollisols'],
+    markerColor: '#765D41',
+  },
+  {
+    id: 'red-mulberry',
+    scientificName: 'Morus rubra',
+    commonName: 'Red Mulberry',
+    choctawName: 'Bihi',
+    gbifTaxonKey: 5361886,
+    seasonalWindow: 'Spring',
+    choctawContext: 'Bihi — traditional early-summer berry harvest and inner-bark cordage/weaving fiber from rich bottomland groves.',
+    category: 'Food & Forage',
+    roleSummary: 'Sub-canopy fruit tree favoring moist, fertile river terraces and undisturbed hardwood margins.',
+    detectionMethod: 'Habitat Suitability Model',
+    remoteSensingNotes: 'Requires habitat modeling on deep fertile alluvial/terrace soils near perennial creeks and forest edges.',
+    preferredDrainage: ['Moderately well drained', 'Well drained'],
+    floodAffinity: 'moderate',
+    wetlandAffinity: 'facultative',
+    slopeRangeDeg: [0, 8],
+    elevationRangeM: [90, 350],
+    soilOrders: ['Entisols', 'Inceptisols', 'Alfisols', 'Mollisols'],
+    markerColor: '#7D2E54',
+  },
+  {
+    id: 'possumhaw',
+    scientificName: 'Ilex decidua',
+    commonName: 'Possumhaw (Deciduous Holly)',
+    gbifTaxonKey: 5414259,
+    seasonalWindow: 'Winter (Leaf-Off)',
+    choctawContext: 'Bottomland understory associate indicating intact native wetland hydrology and seasonal wildlife habitat.',
+    category: 'Medicinal & Traditional',
+    roleSummary: 'Native deciduous holly thriving in floodplain swales and often co-occurring alongside remnant rivercane edges.',
+    detectionMethod: 'Habitat Suitability Model',
+    remoteSensingNotes: 'Bright winter berries aid ground-truthing during leaf-off rivercane walks; modeled via alluvial/hydric soil fit.',
+    preferredDrainage: ['Somewhat poorly drained', 'Poorly drained', 'Moderately well drained'],
+    floodAffinity: 'high',
+    wetlandAffinity: 'facultative',
+    slopeRangeDeg: [0, 5],
+    elevationRangeM: [90, 310],
+    soilOrders: ['Inceptisols', 'Entisols', 'Alfisols', 'Vertisols'],
+    markerColor: '#B5332A',
+  },
 ];
+
+export const SEASONAL_SURVEY_CALENDAR = [
+  {
+    season: 'Winter (Leaf-Off)' as const,
+    months: 'Dec – Feb',
+    remoteSensing: 'Esri Wayback Winter Leaf-Off + USGS 3DEP Bare-Earth LiDAR Hillshade',
+    fieldFocus: 'Map evergreen Giant Rivercane (Oski) stands under bare hardwood canopy; inspect mounds, roadbeds, & Possumhaw indicators.',
+    badgeClass: 'badge-river',
+  },
+  {
+    season: 'Spring' as const,
+    months: 'Mar – May',
+    remoteSensing: 'NAIP Color-Infrared (CIR) & Live NDVI green-up contrast',
+    fieldFocus: 'Survey Wild Onion (Shachukna) meadows, Sassafras (Kofi) edges, Red Mulberry (Bihi), & high-water floodway lines.',
+    badgeClass: 'badge-forest',
+  },
+  {
+    season: 'Summer' as const,
+    months: 'Jun – Aug',
+    remoteSensing: 'Google Satellite Hybrid + Wayback Summer Leaf-On + NWI overlays',
+    fieldFocus: 'Spot American Lotus oxbow beds, Pale Purple Coneflower glades, Smooth Sumac (Bashukchi), & shade canopy gaps.',
+    badgeClass: 'badge-ok',
+  },
+  {
+    season: 'Autumn (Mast)' as const,
+    months: 'Sep – Nov',
+    remoteSensing: 'OKMaps 1930s–50s historical aerial comparison & drone pre-flight planning',
+    fieldFocus: 'Verify Native Pecan (Oksak Falaa), Hickory, Black Walnut, Persimmon (Onkof), Pawpaw, White Oak & Bois d’Arc seed sources.',
+    badgeClass: 'badge-earth',
+  },
+] as const;
+
+/**
+ * Simplified reference polygons for the three historic Choctaw Nation Districts
+ * (Apuckshunnubbee, Pushmataha, Moshulatubbee) for reclamation reporting context.
+ */
+export const HISTORIC_CHOCTAW_DISTRICTS_GEOJSON: GeoJsonFeatureCollection = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: { name: 'Moshulatubbee District', color: '#0e6d94' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-96.36, 35.29],
+            [-95.44, 35.24],
+            [-95.15, 35.42],
+            [-94.43, 35.39],
+            [-94.43, 34.62],
+            [-95.36, 34.65],
+            [-95.95, 34.7],
+            [-96.55, 34.77],
+            [-96.36, 35.29],
+          ],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { name: 'Pushmataha District', color: '#c46d1b' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-96.55, 34.77],
+            [-95.95, 34.7],
+            [-95.36, 34.65],
+            [-95.22, 33.85],
+            [-95.96, 33.84],
+            [-96.59, 33.78],
+            [-96.61, 34.16],
+            [-96.42, 34.4],
+            [-96.55, 34.77],
+          ],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { name: 'Apuckshunnubbee District', color: '#0d6e4c' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-95.36, 34.65],
+            [-94.43, 34.62],
+            [-94.43, 33.63],
+            [-94.88, 33.76],
+            [-95.22, 33.85],
+            [-95.36, 34.65],
+          ],
+        ],
+      },
+    },
+  ],
+};
+
+/**
+ * Classifies a southeastern Oklahoma site into its historic Choctaw Nation District context.
+ */
+export function classifyHistoricChoctawDistrict(
+  lat: number,
+  lon: number,
+  countyName: string | null,
+): {
+  district: 'Apuckshunnubbee' | 'Pushmataha' | 'Moshulatubbee' | 'Outside Choctaw Districts';
+  capitalNote: string;
+  allotmentEraNote: string;
+} {
+  const c = (countyName ?? '').replace(/\s+County$/i, '').trim().toLowerCase();
+  if (['haskell', 'latimer', 'pittsburg', 'hughes'].includes(c) || (c === 'le flore' && lat >= 34.72)) {
+    return {
+      district: 'Moshulatubbee',
+      capitalNote: 'Northern district — Skullyville / Gaines Creek historic council & butterfield corridor.',
+      allotmentEraNote: 'Dawes-era Indian Meridian survey plats (1895–1899) heavily shaped eastern valley allotments.',
+    };
+  }
+  if (['mccurtain', 'choctaw'].includes(c) || (c === 'le flore' && lat < 34.72) || (c === 'pushmataha' && lon > -95.28)) {
+    return {
+      district: 'Apuckshunnubbee',
+      capitalNote: 'Southeastern district — Doaksville / Eagletown / Kiamichi & Little River historic heartland.',
+      allotmentEraNote: 'High concentration of remnant timberlands, rivercane bottomlands, and historic allotment tracts.',
+    };
+  }
+  if (['atoka', 'bryan', 'coal', 'pushmataha'].includes(c)) {
+    return {
+      district: 'Pushmataha',
+      capitalNote: 'Western/central district — Boggy Depot / Tuskahoma (Capitol) / Durant tribal headquarters corridor.',
+      allotmentEraNote: 'Frequent checkerboarded 40–160 acre parcels ideal for Fee-to-Trust consolidation under 25 CFR §151.10.',
+    };
+  }
+  return {
+    district: 'Outside Choctaw Districts',
+    capitalNote: 'Outside the historic 3-district Choctaw Nation Reservation footprint.',
+    allotmentEraNote: 'Off-reservation trust acquisition requires heightened nexus review under 25 CFR §151.11.',
+  };
+}
 
 export const ACQUISITION_GRANT_PROGRAMS: GrantProgram[] = [
   {
@@ -502,7 +767,7 @@ export const ACQUISITION_GRANT_PROGRAMS: GrantProgram[] = [
     name: 'BIA Fee-to-Trust (25 CFR Part 151)',
     agency: 'U.S. Bureau of Indian Affairs',
     focus: 'Core trust land acquisition pathway restoring Tribal sovereignty, jurisdiction, and tax-exempt stewardship.',
-    typicalMatchNote: 'Procedural pathway (on-reservation priority for Choctaw Nation 10.5-county boundary).',
+    typicalMatchNote: 'Streamlined 2024 on-reservation rules apply across Choctaw Nation’s 10.5-county boundary.',
     url: 'https://www.bia.gov/bia/ots/fee-to-trust',
     matchCriteria: { requiresInReservation: true, alwaysEligible: true },
   },
@@ -550,6 +815,15 @@ export const ACQUISITION_GRANT_PROGRAMS: GrantProgram[] = [
     typicalMatchNote: 'Strong fit for tracts buffering impaired agricultural watersheds with rivercane.',
     url: 'https://www.epa.gov/wetlands/wetland-program-development-grants',
     matchCriteria: { requiresWetlandOrRiparian: true },
+  },
+  {
+    id: 'epa-brownfields',
+    name: 'EPA Tribal Brownfields (CERCLA §128(a) / Assessment)',
+    agency: 'U.S. EPA Office of Brownfields',
+    focus: 'Supports Phase I/II ESAs, cleanup planning, and remediation when reclaimed tracts carry legacy industrial or well impacts.',
+    typicalMatchNote: 'Key tool for turning impaired/former industrial or oil-lease parcels into safe Tribal assets.',
+    url: 'https://www.epa.gov/brownfields/tribal-response-program',
+    matchCriteria: {},
   },
   {
     id: 'nps-thpo-hpf',

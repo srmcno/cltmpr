@@ -1,5 +1,6 @@
 import { CHOCTAW_COUNTIES, LANDMARK_PRESETS } from '@shared/choctawData.ts';
-import { BookOpen, Compass, Database, FileSpreadsheet, Moon, ShieldCheck, Sprout, Sun } from 'lucide-react';
+import { BookOpen, Compass, Database, FileSpreadsheet, Moon, ShieldCheck, Sprout, Sun, WifiOff } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 export type ActiveTab = 'map' | 'pipeline' | 'flora' | 'methodology';
 
@@ -30,6 +31,19 @@ export function Header({
   onOpenAuth,
   onOpenSovereignty,
 }: HeaderProps) {
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   const handleJumpChange = (value: string) => {
     if (!value) return;
     const [kind, id] = value.split(':');
@@ -56,7 +70,7 @@ export function Header({
         </div>
         <div className="brand-title">
           <h1>CLTMPR</h1>
-          <span className="brand-subtitle">Choctaw Nation Land Screening</span>
+          <span className="brand-subtitle">Choctaw Nation Tribal Land Reclamation</span>
         </div>
       </div>
 
@@ -80,6 +94,12 @@ export function Header({
       </nav>
 
       <div className="header-controls">
+        {!isOnline && (
+          <span className="badge badge-warn" role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <WifiOff size={12} aria-hidden="true" />
+            Offline Field Mode
+          </span>
+        )}
         <label htmlFor="quick-jump-select" className="visually-hidden">
           Jump to study area or county
         </label>

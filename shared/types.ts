@@ -54,10 +54,15 @@ export interface LandmarkPreset {
   summary: string;
 }
 
+export type SeasonalWindow = 'Winter (Leaf-Off)' | 'Spring' | 'Summer' | 'Autumn (Mast)';
+
 export interface CulturalPlantSpecies {
   id: string;
   scientificName: string;
   commonName: string;
+  choctawName?: string;
+  gbifTaxonKey: number;
+  seasonalWindow: SeasonalWindow;
   choctawContext: string;
   category: 'Cultural Keystone & Craft' | 'Food & Forage' | 'Medicinal & Traditional' | 'Riparian & Timber';
   roleSummary: string;
@@ -317,6 +322,105 @@ export interface LocalContextLabelMeta {
   description: string;
 }
 
+export interface HistoricDistrictContext {
+  district: 'Apuckshunnubbee' | 'Pushmataha' | 'Moshulatubbee' | 'Outside Choctaw Districts';
+  capitalNote: string;
+  allotmentEraNote: string;
+}
+
+export interface LandCoverSummary {
+  nlcdCode: number | null;
+  nlcdClass: string;
+  treeCanopyPct: number | null;
+  isForestedOrWetland: boolean;
+  restorationPosture:
+    | 'Protect Intact Canopy'
+    | 'Interplant / Understory Release'
+    | 'Open-Land Reforestation & Cane Planting'
+    | 'Developed / Non-Habitat';
+}
+
+export interface RoadAccessSummary {
+  nearestRoadDistanceM: number | null;
+  nearestRoadName: string | null;
+  roadsWithin1500m: number;
+  accessClass: 'Direct Frontage' | 'Near Road' | 'Interior / Easement Check Needed';
+}
+
+export interface EpaFacilityRecord {
+  name: string;
+  program: string;
+  interestType: string;
+}
+
+export interface EpaFacilitySummary {
+  facilitiesWithin1500m: number;
+  brownfieldOrSuperfundCount: number;
+  enforcementCount: number;
+  facilities: EpaFacilityRecord[];
+}
+
+export interface CriticalHabitatRecord {
+  commonName: string;
+  scientificName: string;
+  listingStatus: string;
+}
+
+export interface CriticalHabitatSummary {
+  hasCriticalHabitatWithin5km: boolean;
+  habitats: CriticalHabitatRecord[];
+}
+
+export interface SnappedPlssParcel {
+  level: 'aliquot' | 'section';
+  legalLabel: string;
+  sectionLabel: string;
+  aliquotLabel: string | null;
+  gisAcres: number;
+  polygon: GeoJsonPolygon;
+}
+
+export interface ElevationTransectSample {
+  index: number;
+  lat: number;
+  lon: number;
+  distanceM: number;
+  distanceFt: number;
+  elevationM: number;
+  elevationFt: number;
+  slopeDeg: number;
+  zone:
+    | 'Channel / Riparian Edge'
+    | 'Active Floodplain (Cane Zone)'
+    | 'Flood-Free Terrace Bench'
+    | 'Upland Slope';
+}
+
+export interface ElevationTransectResult {
+  samples: ElevationTransectSample[];
+  totalDistanceM: number;
+  totalDistanceFt: number;
+  minElevationFt: number;
+  maxElevationFt: number;
+  reliefFt: number;
+  rivercaneBufferAcres50ft: number;
+  terraceBenchDetected: boolean;
+  summary: string;
+}
+
+export interface GrantStackEstimate {
+  grossCost: number;
+  wreEasementOffset: number;
+  eqipAnd319CostShare: number;
+  wildlifeAndHeritageGrants: number;
+  totalExternalLeverage: number;
+  netTribalCapital: number;
+  leverageMultiplier: number;
+  notes: string[];
+}
+
+export type ExportSovereigntyMode = 'internal_exact' | 'external_redacted';
+
 export interface ScreeningResult {
   coordinates: Coordinates;
   timestamp: string;
@@ -326,11 +430,16 @@ export interface ScreeningResult {
   wetlands: WetlandSummary;
   plss: PlssLocation;
   boundary: BoundaryContext;
+  historicDistrict?: HistoricDistrictContext;
   gbifNearby: GbifRecord[];
   environmentalRisk: OilGasLiabilitySummary;
   femaFlood: FemaFloodSummary;
   protectedCorridor: ProtectedCorridorSummary;
   impairedWaters: ImpairedWatersSummary;
+  landCover?: LandCoverSummary;
+  roadAccess?: RoadAccessSummary;
+  epaFacilities?: EpaFacilitySummary;
+  criticalHabitat?: CriticalHabitatSummary;
   dataSources: DataSourceStatus[];
   rivercaneBreakdown: ScoreBreakdown;
   culturalBreakdown: ScoreBreakdown;
@@ -390,6 +499,7 @@ export interface CandidateParcel {
   id: string;
   name: string;
   county: string;
+  historicDistrict?: string;
   plssDescription: string;
   acreage: number;
   centroid: Coordinates;
@@ -401,6 +511,8 @@ export interface CandidateParcel {
   rivercaneScore: number;
   culturalScore: number;
   feasibilityScore: number;
+  estimatedPricePerAcre?: number;
+  askingPriceTotal?: number;
   screening: ScreeningResult | ParcelScreeningResult | null;
   checklist: FeeToTrustChecklistItem[];
   localContextLabels?: LocalContextLabelId[];

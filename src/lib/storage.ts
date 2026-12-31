@@ -1,8 +1,9 @@
 import { createDefaultFeeToTrustChecklist } from '@shared/choctawData.ts';
-import type { CandidateParcel, GeoJsonPolygon } from '@shared/types.ts';
+import type { CandidateParcel, ExportSovereigntyMode, GeoJsonPolygon } from '@shared/types.ts';
+import { applyExportSovereignty, isSensitiveForExternalExport } from './fieldExport.ts';
 import { isSupabaseConfigured, supabase } from './supabase.ts';
 
-const LOCAL_STORAGE_KEY = 'cltmpr_candidate_parcels_v1';
+const LOCAL_STORAGE_KEY = 'cltmpr_candidate_parcels_v2';
 
 /**
  * 4 curated real-coordinate Choctaw Nation Public PoC tracts.
@@ -14,31 +15,34 @@ export const SAMPLE_POC_PARCELS: CandidateParcel[] = [
     id: 'poc-kiamichi-canebrake',
     name: 'Kiamichi River Canebrake Candidate',
     county: 'Pushmataha',
-    plssDescription: 'Sec. 3, T4S R16E, Indian Meridian, OK',
+    historicDistrict: 'Pushmataha',
+    plssDescription: 'Sec. 2, T4S R16E, Indian Meridian, OK',
     acreage: 142.5,
-    centroid: { lat: 34.2304, lon: -95.6202 },
+    centroid: { lat: 34.2392, lon: -95.579 },
     boundary: {
       type: 'Polygon',
       coordinates: [
         [
-          [-95.625, 34.233],
-          [-95.616, 34.233],
-          [-95.615, 34.2275],
-          [-95.6245, 34.2278],
-          [-95.625, 34.233],
+          [-95.584, 34.242],
+          [-95.574, 34.242],
+          [-95.574, 34.236],
+          [-95.584, 34.236],
+          [-95.584, 34.242],
         ],
       ],
     },
     status: 'Screening',
     sensitivityTier: 'public_poc',
     isSamplePoc: true,
-    compositeScore: 81,
-    rivercaneScore: 84,
+    compositeScore: 84,
+    rivercaneScore: 88,
     culturalScore: 76,
-    feasibilityScore: 83,
+    feasibilityScore: 85,
+    estimatedPricePerAcre: 3200,
     screening: null,
     checklist: createDefaultFeeToTrustChecklist(),
-    notes: 'Public PoC demonstration tract along Kiamichi River floodplain near Antlers. Click "Re-Screen Live" to fetch current USGS/USDA/BLM telemetry.',
+    localContextLabels: ['bc-p', 'bc-oc'],
+    notes: 'Public PoC demonstration tract in forested Kiamichi River floodplain east of Antlers. Click "Re-Screen" to fetch live 15-API telemetry.',
     createdAt: '2026-12-01T15:00:00.000Z',
     updatedAt: '2026-12-01T15:00:00.000Z',
   },
@@ -46,6 +50,7 @@ export const SAMPLE_POC_PARCELS: CandidateParcel[] = [
     id: 'poc-pushmataha-terrace',
     name: 'Pushmataha Creek Terrace Bench',
     county: 'Pushmataha',
+    historicDistrict: 'Pushmataha',
     plssDescription: 'Sec. 14, T2N R19E, Indian Meridian, OK',
     acreage: 78.4,
     centroid: { lat: 34.619, lon: -95.284 },
@@ -68,10 +73,12 @@ export const SAMPLE_POC_PARCELS: CandidateParcel[] = [
     rivercaneScore: 68,
     culturalScore: 86,
     feasibilityScore: 75,
+    estimatedPricePerAcre: 3800,
     screening: null,
     checklist: createDefaultFeeToTrustChecklist().map((item) =>
       item.id === 'survey-legal' ? { ...item, completed: true } : item,
     ),
+    localContextLabels: ['tk-cs'],
     notes: 'Elevated terrace in the Tuskahoma / Upper Kiamichi valley. High predictive landform score — inspect 3DEP Multidirectional Hillshade.',
     createdAt: '2026-12-03T18:20:00.000Z',
     updatedAt: '2026-12-04T11:10:00.000Z',
@@ -80,6 +87,7 @@ export const SAMPLE_POC_PARCELS: CandidateParcel[] = [
     id: 'poc-fourche-maline',
     name: 'Fourche Maline Bottomland Tract',
     county: 'Latimer',
+    historicDistrict: 'Moshulatubbee',
     plssDescription: 'Sec. 21, T6N R21E, Indian Meridian, OK',
     acreage: 215.0,
     centroid: { lat: 34.918, lon: -95.068 },
@@ -102,11 +110,13 @@ export const SAMPLE_POC_PARCELS: CandidateParcel[] = [
     rivercaneScore: 74,
     culturalScore: 82,
     feasibilityScore: 82,
+    estimatedPricePerAcre: 2950,
     screening: null,
     checklist: createDefaultFeeToTrustChecklist().map((item) =>
       item.id === 'title-search' || item.id === 'survey-legal' ? { ...item, completed: true } : item,
     ),
-    notes: 'Broad bottomland corridor along Fourche Maline — strong candidate for NRCS WRE easement leverage paired with tribal stewardship.',
+    localContextLabels: ['bc-p'],
+    notes: 'Broad bottomland corridor along Fourche Maline — strong candidate for NRCS WRE easement leverage paired with Tribal reclamation.',
     createdAt: '2026-12-06T09:15:00.000Z',
     updatedAt: '2026-12-08T14:40:00.000Z',
   },
@@ -114,6 +124,7 @@ export const SAMPLE_POC_PARCELS: CandidateParcel[] = [
     id: 'poc-red-river-bench',
     name: 'Red River Alluvial Bench',
     county: 'Choctaw',
+    historicDistrict: 'Apuckshunnubbee',
     plssDescription: 'Sec. 28, T7S R17E, Indian Meridian, OK',
     acreage: 96.2,
     centroid: { lat: 33.904, lon: -95.512 },
@@ -136,9 +147,11 @@ export const SAMPLE_POC_PARCELS: CandidateParcel[] = [
     rivercaneScore: 77,
     culturalScore: 71,
     feasibilityScore: 74,
+    estimatedPricePerAcre: 3400,
     screening: null,
     checklist: createDefaultFeeToTrustChecklist(),
-    notes: 'Fertile sandy-loam Red River terrace south of Hugo. Strong native pecan, pawpaw, and rivercane restoration profile.',
+    localContextLabels: ['bc-oc'],
+    notes: 'Fertile sandy-loam Red River terrace south of Hugo. Strong native pecan, bois d’arc, pawpaw, and rivercane restoration profile.',
     createdAt: '2026-12-10T12:00:00.000Z',
     updatedAt: '2026-12-10T12:00:00.000Z',
   },
@@ -173,6 +186,7 @@ function mapSupabaseRow(row: Record<string, unknown>): CandidateParcel {
     id: String(row.id),
     name: String(row.name ?? 'Unnamed Tract'),
     county: String(row.county ?? 'Unknown'),
+    historicDistrict: (row.screening_payload as CandidateParcel['screening'])?.historicDistrict?.district,
     plssDescription: String(row.plss_description ?? ''),
     acreage: Number(row.acreage ?? 0),
     centroid: {
@@ -288,17 +302,22 @@ export function resetSampleParcels(): CandidateParcel[] {
   return SAMPLE_POC_PARCELS;
 }
 
-export function exportParcelsToGeoJson(parcels: CandidateParcel[]): string {
+export function exportParcelsToGeoJson(
+  parcels: CandidateParcel[],
+  mode: ExportSovereigntyMode = 'internal_exact',
+): string {
+  const safe = applyExportSovereignty(parcels, mode);
   const fc = {
     type: 'FeatureCollection',
-    name: 'CLTMPR Choctaw Nation Candidate Parcels (Public PoC)',
-    features: parcels.map((p) => ({
+    name: `CLTMPR Choctaw Nation Reclamation Parcels (${mode})`,
+    features: safe.map((p) => ({
       type: 'Feature',
       geometry: p.boundary ?? { type: 'Point', coordinates: [p.centroid.lon, p.centroid.lat] },
       properties: {
         id: p.id,
         name: p.name,
         county: p.county,
+        historicDistrict: p.historicDistrict ?? '',
         plssDescription: p.plssDescription,
         acreage: p.acreage,
         status: p.status,
@@ -308,6 +327,7 @@ export function exportParcelsToGeoJson(parcels: CandidateParcel[]): string {
         culturalScore: p.culturalScore,
         feasibilityScore: p.feasibilityScore,
         isSamplePoc: p.isSamplePoc,
+        localContextLabels: p.localContextLabels ?? [],
         notes: p.notes,
         updatedAt: p.updatedAt,
       },
@@ -316,11 +336,16 @@ export function exportParcelsToGeoJson(parcels: CandidateParcel[]): string {
   return JSON.stringify(fc, null, 2);
 }
 
-export function exportParcelsToCsv(parcels: CandidateParcel[]): string {
+export function exportParcelsToCsv(
+  parcels: CandidateParcel[],
+  mode: ExportSovereigntyMode = 'internal_exact',
+): string {
+  const safe = applyExportSovereignty(parcels, mode);
   const headers = [
     'ID',
     'Name',
     'County',
+    'Historic District',
     'PLSS Legal Description',
     'Acreage',
     'Status',
@@ -335,12 +360,13 @@ export function exportParcelsToCsv(parcels: CandidateParcel[]): string {
     'Notes',
   ];
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = parcels.map((p) => {
+  const rows = safe.map((p) => {
     const done = p.checklist.filter((c) => c.completed).length;
     return [
       p.id,
       p.name,
       p.county,
+      p.historicDistrict ?? '',
       p.plssDescription,
       p.acreage,
       p.status,
@@ -349,8 +375,8 @@ export function exportParcelsToCsv(parcels: CandidateParcel[]): string {
       p.rivercaneScore,
       p.culturalScore,
       p.feasibilityScore,
-      p.centroid.lat.toFixed(5),
-      p.centroid.lon.toFixed(5),
+      p.centroid.lat.toFixed(mode === 'external_redacted' && isSensitiveForExternalExport(p) ? 2 : 5),
+      p.centroid.lon.toFixed(mode === 'external_redacted' && isSensitiveForExternalExport(p) ? 2 : 5),
       `${done}/${p.checklist.length}`,
       p.notes,
     ]

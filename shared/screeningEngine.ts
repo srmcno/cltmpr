@@ -1,9 +1,16 @@
-import { CHOCTAW_BOUNDARY_FALLBACK, CHOCTAW_CULTURAL_SPECIES, DEFAULT_SCORE_WEIGHTS } from './choctawData.ts';
+import {
+  CHOCTAW_BOUNDARY_FALLBACK,
+  CHOCTAW_CULTURAL_SPECIES,
+  DEFAULT_SCORE_WEIGHTS,
+  classifyHistoricChoctawDistrict,
+} from './choctawData.ts';
 import {
   aspectDegreesToCardinal,
   buildResearchLinks,
   distancePointToPolylineM,
+  getPolygonBoundingBox,
   getPolygonCentroid,
+  haversineDistanceM,
   isValidFiniteCoord,
   isWithinOklahomaBounds,
   polygonAreaAcres,
@@ -19,33 +26,42 @@ import {
   scoreAcquisitionFeasibility,
   scoreCulturalSensitivity,
   scoreRivercaneAndFlora,
+  scoreToTier,
 } from './scoring.ts';
 import type {
+  BoundingBox,
   BoundaryContext,
   Coordinates,
+  CriticalHabitatSummary,
   DataSourceStatus,
+  ElevationTransectResult,
+  ElevationTransectSample,
+  EpaFacilitySummary,
   FemaFloodSummary,
   GbifRecord,
   GeoJsonFeatureCollection,
   GeoJsonPolygon,
   HydrologySummary,
   ImpairedWatersSummary,
+  LandCoverSummary,
   NearbyStream,
   NearbyWetland,
   OilGasLiabilitySummary,
   ParcelScreeningResult,
   PlssLocation,
   ProtectedCorridorSummary,
+  RoadAccessSummary,
   SamplePointSummary,
   ScoreWeights,
   ScreeningResult,
+  SnappedPlssParcel,
   SoilSummary,
   TerrainSummary,
   WetlandSummary,
 } from './types.ts';
 
-const DEFAULT_TIMEOUT_MS = 10000;
-const USER_AGENT = 'CLTMPR-Choctaw-Land-Screening-PoC/1.0';
+const DEFAULT_TIMEOUT_MS = 8500;
+const USER_AGENT = 'CLTMPR-Choctaw-Land-Screening-PoC/3.0';
 
 const PUBLIC_DISCLAIMERS = [
   'Public-data predictive screening only — NOT a substitute for official Oklahoma Archaeological Survey (OAS) or Choctaw Nation THPO restricted site file clearance.',
@@ -53,25 +69,45 @@ const PUBLIC_DISCLAIMERS = [
   'Direct satellite/LiDAR detection is feasible primarily for dense evergreen Giant Rivercane stands; understory and herbaceous species reflect habitat suitability models requiring ground verification.',
 ];
 
-async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      ...init,
-      headers: {
-        'User-Agent': USER_AGENT,
-        ...(init?.headers ?? {}),
-      },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+// Lightweight in-memory cache for repeated point/counts queries inside long-lived dev/serverless warm containers
+const screeningCache = new Map<string, { value: ScreeningResult; expiresAt: number }>();
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 120;
+
+async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1): Promise<T> {
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        ...init,
+        headers: {
+          'User-Agent': USER_AGENT,
+          ...(init?.headers ?? {}),
+        },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const retryable = res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504;
+        if (retryable && attempt < retries) {
+          await new Promise((r) => setTimeout(r, 250 + Math.random() * 200));
+          continue;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 250 + Math.random() * 200));
+        continue;
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastErr instanceof Error ? lastErr : new Error('Network request failed');
 }
 
 function emptySoil(): SoilSummary {
@@ -679,79 +715,75 @@ async function fetchBoundaryContext(lat: number, lon: number): Promise<{ data: B
 }
 
 /**
- * 7. GBIF Occurrence Records (~15 km box) for Choctaw culturally significant species.
+ * 7. GBIF Occurrence Records (~15 km box) — collapsed into 1 single batched request using all 15 taxonKeys.
  */
 async function fetchGbifNearby(lat: number, lon: number): Promise<{ data: GbifRecord[]; status: DataSourceStatus }> {
   const start = Date.now();
   const deltaLat = 0.135; // ~15 km
   const deltaLon = 0.165;
-  const speciesList = CHOCTAW_CULTURAL_SPECIES.map((s) => s.scientificName);
 
   try {
-    // Query Giant Rivercane first + broad cultural flora sample in parallel
-    const makeUrl = (scientificName: string, limit: number) => {
-      const p = new URLSearchParams({
-        scientificName,
-        hasCoordinate: 'true',
-        decimalLatitude: `${(lat - deltaLat).toFixed(4)},${(lat + deltaLat).toFixed(4)}`,
-        decimalLongitude: `${(lon - deltaLon).toFixed(4)},${(lon + deltaLon).toFixed(4)}`,
-        limit: String(limit),
-      });
-      return `https://api.gbif.org/v1/occurrence/search?${p.toString()}`;
-    };
+    const p = new URLSearchParams({
+      hasCoordinate: 'true',
+      decimalLatitude: `${(lat - deltaLat).toFixed(4)},${(lat + deltaLat).toFixed(4)}`,
+      decimalLongitude: `${(lon - deltaLon).toFixed(4)},${(lon + deltaLon).toFixed(4)}`,
+      limit: '80',
+    });
+    for (const sp of CHOCTAW_CULTURAL_SPECIES) {
+      p.append('taxonKey', String(sp.gbifTaxonKey));
+    }
 
-    const responses = await Promise.allSettled(
-      speciesList.map((name) =>
-        fetchJsonWithTimeout<{
-          results?: {
-            key: number;
-            scientificName?: string;
-            species?: string;
-            decimalLatitude?: number;
-            decimalLongitude?: number;
-            eventDate?: string;
-            basisOfRecord?: string;
-            locality?: string;
-            datasetName?: string;
-            county?: string;
-            coordinateUncertaintyInMeters?: number;
-          }[];
-        }>(makeUrl(name, name === 'Arundinaria gigantea' ? 10 : 5), undefined, 7000),
-      ),
-    );
+    const res = await fetchJsonWithTimeout<{
+      results?: {
+        key: number;
+        taxonKey?: number;
+        speciesKey?: number;
+        scientificName?: string;
+        species?: string;
+        decimalLatitude?: number;
+        decimalLongitude?: number;
+        eventDate?: string;
+        basisOfRecord?: string;
+        locality?: string;
+        datasetName?: string;
+        county?: string;
+        coordinateUncertaintyInMeters?: number;
+      }[];
+    }>(`https://api.gbif.org/v1/occurrence/search?${p.toString()}`, undefined, 6500);
 
-    const commonLookup = new Map(CHOCTAW_CULTURAL_SPECIES.map((s) => [s.scientificName.toLowerCase(), s.commonName]));
+    const byKey = new Map(CHOCTAW_CULTURAL_SPECIES.map((s) => [s.gbifTaxonKey, s]));
+    const bySci = new Map(CHOCTAW_CULTURAL_SPECIES.map((s) => [s.scientificName.toLowerCase(), s]));
     const records: GbifRecord[] = [];
-    for (let i = 0; i < responses.length; i++) {
-      const res = responses[i];
-      if (res.status !== 'fulfilled') continue;
-      for (const r of res.value.results ?? []) {
-        if (typeof r.decimalLatitude !== 'number' || typeof r.decimalLongitude !== 'number') continue;
-        const sci = r.species ?? r.scientificName ?? speciesList[i];
-        records.push({
-          key: r.key,
-          scientificName: sci,
-          commonName: commonLookup.get(sci.toLowerCase()) ?? commonLookup.get(speciesList[i].toLowerCase()) ?? null,
-          lat: r.decimalLatitude,
-          lon: r.decimalLongitude,
-          eventDate: r.eventDate ?? null,
-          basisOfRecord: r.basisOfRecord ?? null,
-          locality: r.locality ?? null,
-          datasetName: r.datasetName ?? null,
-          county: r.county ?? null,
-          coordinateUncertaintyM: r.coordinateUncertaintyInMeters ?? null,
-        });
-      }
+    for (const r of res.results ?? []) {
+      if (typeof r.decimalLatitude !== 'number' || typeof r.decimalLongitude !== 'number') continue;
+      const matched =
+        (r.speciesKey ? byKey.get(r.speciesKey) : undefined) ??
+        (r.taxonKey ? byKey.get(r.taxonKey) : undefined) ??
+        bySci.get((r.species ?? r.scientificName ?? '').toLowerCase());
+      const sci = matched?.scientificName ?? r.species ?? r.scientificName ?? 'Unknown';
+      records.push({
+        key: r.key,
+        scientificName: sci,
+        commonName: matched?.commonName ?? null,
+        lat: r.decimalLatitude,
+        lon: r.decimalLongitude,
+        eventDate: r.eventDate ?? null,
+        basisOfRecord: r.basisOfRecord ?? null,
+        locality: r.locality ?? null,
+        datasetName: r.datasetName ?? null,
+        county: r.county ?? null,
+        coordinateUncertaintyM: r.coordinateUncertaintyInMeters ?? null,
+      });
     }
 
     return {
       data: records,
       status: {
         id: 'gbif',
-        label: 'Botanical Occurrence Records',
+        label: 'Botanical Occurrence Records (15 Taxa)',
         agency: 'GBIF',
         status: records.length > 0 ? 'ok' : 'empty',
-        message: records.length > 0 ? `${records.length} cultural plant records within ~15 km.` : 'No public GBIF records within ~15 km.',
+        message: records.length > 0 ? `${records.length} cultural plant records within ~15 km (batched).` : 'No public GBIF records within ~15 km.',
         latencyMs: Date.now() - start,
       },
     };
@@ -760,7 +792,7 @@ async function fetchGbifNearby(lat: number, lon: number): Promise<{ data: GbifRe
       data: [],
       status: {
         id: 'gbif',
-        label: 'Botanical Occurrence Records',
+        label: 'Botanical Occurrence Records (15 Taxa)',
         agency: 'GBIF',
         status: 'error',
         message: `GBIF failed: ${err instanceof Error ? err.message : 'unknown error'}`,
@@ -771,17 +803,21 @@ async function fetchGbifNearby(lat: number, lon: number): Promise<{ data: GbifRe
 }
 
 /**
- * 8. Oklahoma Corporation Commission (OCC) RBDMS Oil/Gas & Orphan Wells within ~1 km envelope.
+ * 8. Oklahoma Corporation Commission (OCC) RBDMS Oil/Gas & Orphan Wells within ~1 km envelope (or full parcel bbox).
  */
-async function fetchOccWells(lat: number, lon: number): Promise<{ data: OilGasLiabilitySummary; status: DataSourceStatus }> {
+async function fetchOccWells(
+  lat: number,
+  lon: number,
+  envelope?: BoundingBox,
+): Promise<{ data: OilGasLiabilitySummary; status: DataSourceStatus }> {
   const start = Date.now();
   const dLat = 0.009; // ~1 km
   const dLon = 0.011;
   const geom = JSON.stringify({
-    xmin: lon - dLon,
-    ymin: lat - dLat,
-    xmax: lon + dLon,
-    ymax: lat + dLat,
+    xmin: envelope ? envelope.west - 0.003 : lon - dLon,
+    ymin: envelope ? envelope.south - 0.003 : lat - dLat,
+    xmax: envelope ? envelope.east + 0.003 : lon + dLon,
+    ymax: envelope ? envelope.north + 0.003 : lat + dLat,
     spatialReference: { wkid: 4326 },
   });
   const params = new URLSearchParams({
@@ -1069,14 +1105,350 @@ async function fetchImpairedWaters(lat: number, lon: number): Promise<{ data: Im
   }
 }
 
+const NLCD_CLASS_NAMES: Record<number, string> = {
+  11: 'Open Water',
+  21: 'Developed, Open Space',
+  22: 'Developed, Low Intensity',
+  23: 'Developed, Medium Intensity',
+  24: 'Developed, High Intensity',
+  31: 'Barren Land',
+  41: 'Deciduous Forest',
+  42: 'Evergreen Forest',
+  43: 'Mixed Forest',
+  52: 'Shrub/Scrub',
+  71: 'Grassland/Herbaceous',
+  81: 'Pasture/Hay',
+  82: 'Cultivated Crops',
+  90: 'Woody Wetlands',
+  95: 'Emergent Herbaceous Wetlands',
+};
+
 /**
- * Main entry: screen a single lat/lon point across all 11 live federal & Oklahoma geospatial APIs concurrently.
+ * 12. MRLC NLCD 2021 Land Cover & Tree Canopy Cover % (WMS GetFeatureInfo).
+ */
+async function fetchLandCover(lat: number, lon: number): Promise<{ data: LandCoverSummary; status: DataSourceStatus }> {
+  const start = Date.now();
+  const d = 0.001;
+  const bbox = `${(lon - d).toFixed(5)},${(lat - d).toFixed(5)},${(lon + d).toFixed(5)},${(lat + d).toFixed(5)}`;
+  const lcUrl = `https://www.mrlc.gov/geoserver/mrlc_display/NLCD_2021_Land_Cover_L48/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetFeatureInfo&LAYERS=NLCD_2021_Land_Cover_L48&QUERY_LAYERS=NLCD_2021_Land_Cover_L48&SRS=EPSG:4326&BBOX=${bbox}&WIDTH=101&HEIGHT=101&X=50&Y=50&INFO_FORMAT=application/json`;
+  const tccUrl = `https://www.mrlc.gov/geoserver/mrlc_display/nlcd_tcc_conus_2021_v2021-4/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetFeatureInfo&LAYERS=nlcd_tcc_conus_2021_v2021-4&QUERY_LAYERS=nlcd_tcc_conus_2021_v2021-4&SRS=EPSG:4326&BBOX=${bbox}&WIDTH=101&HEIGHT=101&X=50&Y=50&INFO_FORMAT=application/json`;
+
+  try {
+    const [lcRes, tccRes] = await Promise.allSettled([
+      fetchJsonWithTimeout<{ features?: { properties?: { PALETTE_INDEX?: number } }[] }>(lcUrl, undefined, 5500, 1),
+      fetchJsonWithTimeout<{ features?: { properties?: { PALETTE_INDEX?: number } }[] }>(tccUrl, undefined, 5500, 0),
+    ]);
+
+    const code =
+      lcRes.status === 'fulfilled' && typeof lcRes.value.features?.[0]?.properties?.PALETTE_INDEX === 'number'
+        ? lcRes.value.features[0].properties.PALETTE_INDEX
+        : null;
+    const rawTcc =
+      tccRes.status === 'fulfilled' && typeof tccRes.value.features?.[0]?.properties?.PALETTE_INDEX === 'number'
+        ? tccRes.value.features[0].properties.PALETTE_INDEX
+        : null;
+    const treeCanopyPct = rawTcc !== null && rawTcc >= 0 && rawTcc <= 100 ? rawTcc : null;
+    const nlcdClass = code !== null ? NLCD_CLASS_NAMES[code] ?? `NLCD Code ${code}` : 'Unavailable';
+    const isForestedOrWetland = code !== null && [41, 42, 43, 90, 95].includes(code);
+    const isDeveloped = code !== null && [22, 23, 24].includes(code);
+
+    let restorationPosture: LandCoverSummary['restorationPosture'] = 'Open-Land Reforestation & Cane Planting';
+    if (isDeveloped) restorationPosture = 'Developed / Non-Habitat';
+    else if (isForestedOrWetland && (treeCanopyPct === null || treeCanopyPct >= 55)) restorationPosture = 'Protect Intact Canopy';
+    else if (isForestedOrWetland || (treeCanopyPct !== null && treeCanopyPct >= 25)) restorationPosture = 'Interplant / Understory Release';
+
+    return {
+      data: { nlcdCode: code, nlcdClass, treeCanopyPct, isForestedOrWetland, restorationPosture },
+      status: {
+        id: 'mrlc-nlcd',
+        label: 'NLCD 2021 Land Cover & Canopy',
+        agency: 'MRLC / USGS',
+        status: code !== null ? 'ok' : 'empty',
+        message: code !== null ? `${nlcdClass}${treeCanopyPct !== null ? ` (${treeCanopyPct}% canopy)` : ''}` : 'No NLCD pixel returned.',
+        latencyMs: Date.now() - start,
+      },
+    };
+  } catch (err) {
+    return {
+      data: {
+        nlcdCode: null,
+        nlcdClass: 'Unavailable',
+        treeCanopyPct: null,
+        isForestedOrWetland: false,
+        restorationPosture: 'Interplant / Understory Release',
+      },
+      status: {
+        id: 'mrlc-nlcd',
+        label: 'NLCD 2021 Land Cover & Canopy',
+        agency: 'MRLC / USGS',
+        status: 'error',
+        message: `NLCD query failed: ${err instanceof Error ? err.message : 'timeout'}`,
+        latencyMs: Date.now() - start,
+      },
+    };
+  }
+}
+
+/**
+ * 13. U.S. Census TIGERweb Local & Secondary Roads within 1,500 m (ingress/egress frontage check).
+ */
+async function fetchRoadAccess(lat: number, lon: number): Promise<{ data: RoadAccessSummary; status: DataSourceStatus }> {
+  const start = Date.now();
+  const params = new URLSearchParams({
+    geometry: `${lon.toFixed(6)},${lat.toFixed(6)}`,
+    geometryType: 'esriGeometryPoint',
+    inSR: '4326',
+    outSR: '4326',
+    distance: '1500',
+    units: 'esriSRUnit_Meter',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'BASENAME,NAME,MTFCC',
+    returnGeometry: 'true',
+    resultRecordCount: '15',
+    f: 'json',
+  });
+
+  try {
+    const res = await fetchJsonWithTimeout<{
+      features?: {
+        attributes?: { BASENAME?: string | null; NAME?: string | null; MTFCC?: string | null };
+        geometry?: { paths?: number[][][] };
+      }[];
+    }>(`https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/8/query?${params.toString()}`, undefined, 6000, 1);
+
+    const origin: Coordinates = { lat, lon };
+    const feats = res.features ?? [];
+    let minDist = Infinity;
+    let nearestName: string | null = null;
+    for (const f of feats) {
+      const paths = f.geometry?.paths ?? [];
+      for (const path of paths) {
+        const d = distancePointToPolylineM(origin, path);
+        if (d < minDist) {
+          minDist = d;
+          nearestName = f.attributes?.NAME?.trim() || f.attributes?.BASENAME?.trim() || null;
+        }
+      }
+    }
+    const nearestRoadDistanceM = Number.isFinite(minDist) ? Math.round(minDist) : null;
+    const accessClass: RoadAccessSummary['accessClass'] =
+      nearestRoadDistanceM !== null && nearestRoadDistanceM <= 180
+        ? 'Direct Frontage'
+        : nearestRoadDistanceM !== null && nearestRoadDistanceM <= 500
+          ? 'Near Road'
+          : 'Interior / Easement Check Needed';
+
+    return {
+      data: {
+        nearestRoadDistanceM,
+        nearestRoadName: nearestName,
+        roadsWithin1500m: feats.length,
+        accessClass,
+      },
+      status: {
+        id: 'tiger-roads',
+        label: 'Public Road Frontage & Access',
+        agency: 'U.S. Census Roads',
+        status: feats.length > 0 ? 'ok' : 'empty',
+        message: nearestRoadDistanceM !== null ? `Nearest road ${nearestRoadDistanceM} m (${accessClass})` : 'No public road mapped ≤1.5 km',
+        latencyMs: Date.now() - start,
+      },
+    };
+  } catch (err) {
+    return {
+      data: {
+        nearestRoadDistanceM: null,
+        nearestRoadName: null,
+        roadsWithin1500m: 0,
+        accessClass: 'Near Road',
+      },
+      status: {
+        id: 'tiger-roads',
+        label: 'Public Road Frontage & Access',
+        agency: 'U.S. Census Roads',
+        status: 'error',
+        message: `Road query failed: ${err instanceof Error ? err.message : 'timeout'}`,
+        latencyMs: Date.now() - start,
+      },
+    };
+  }
+}
+
+/**
+ * 14. U.S. EPA FRS Regulated Facilities, Brownfields & Enforcement Actions within 1.5 km (or parcel bbox).
+ */
+async function fetchEpaFacilities(
+  lat: number,
+  lon: number,
+  envelope?: BoundingBox,
+): Promise<{ data: EpaFacilitySummary; status: DataSourceStatus }> {
+  const start = Date.now();
+  const params = new URLSearchParams(
+    envelope
+      ? {
+          geometry: JSON.stringify({
+            xmin: envelope.west - 0.005,
+            ymin: envelope.south - 0.005,
+            xmax: envelope.east + 0.005,
+            ymax: envelope.north + 0.005,
+            spatialReference: { wkid: 4326 },
+          }),
+          geometryType: 'esriGeometryEnvelope',
+          inSR: '4326',
+          spatialRel: 'esriSpatialRelIntersects',
+          outFields: 'PRIMARY_NAME,PGM_SYS_ACRNM,INTEREST_TYPE',
+          returnGeometry: 'false',
+          resultRecordCount: '25',
+          f: 'json',
+        }
+      : {
+          geometry: `${lon.toFixed(6)},${lat.toFixed(6)}`,
+          geometryType: 'esriGeometryPoint',
+          inSR: '4326',
+          distance: '1500',
+          units: 'esriSRUnit_Meter',
+          spatialRel: 'esriSpatialRelIntersects',
+          outFields: 'PRIMARY_NAME,PGM_SYS_ACRNM,INTEREST_TYPE',
+          returnGeometry: 'false',
+          resultRecordCount: '25',
+          f: 'json',
+        },
+  );
+  const empty: EpaFacilitySummary = {
+    facilitiesWithin1500m: 0,
+    brownfieldOrSuperfundCount: 0,
+    enforcementCount: 0,
+    facilities: [],
+  };
+
+  try {
+    const res = await fetchJsonWithTimeout<{
+      features?: { attributes?: { PRIMARY_NAME?: string; PGM_SYS_ACRNM?: string; INTEREST_TYPE?: string } }[];
+    }>(`https://gispub.epa.gov/arcgis/rest/services/OEI/FRS_INTERESTS/MapServer/8/query?${params.toString()}`, undefined, 6000, 1);
+
+    const list = (res.features ?? []).map((f) => ({
+      name: f.attributes?.PRIMARY_NAME ?? 'Regulated Facility',
+      program: f.attributes?.PGM_SYS_ACRNM ?? 'FRS',
+      interestType: f.attributes?.INTEREST_TYPE ?? 'Registered Site',
+    }));
+    const brownfieldOrSuperfundCount = list.filter((f) =>
+      /ACRES|SEMS|CERCLIS|SUPERFUND|BROWNFIELD|NPL/i.test(`${f.program} ${f.interestType}`),
+    ).length;
+    const enforcementCount = list.filter((f) => /ENFORCEMENT|VIOLATION/i.test(f.interestType)).length;
+
+    return {
+      data: {
+        facilitiesWithin1500m: list.length,
+        brownfieldOrSuperfundCount,
+        enforcementCount,
+        facilities: list.slice(0, 6),
+      },
+      status: {
+        id: 'epa-frs',
+        label: 'EPA FRS & Brownfields',
+        agency: 'EPA FRS',
+        status: list.length > 0 ? 'ok' : 'empty',
+        message:
+          list.length > 0
+            ? `${list.length} regulated site(s) (${brownfieldOrSuperfundCount} brownfield/Superfund, ${enforcementCount} enforcement).`
+            : 'No EPA FRS facilities within 1.5 km.',
+        latencyMs: Date.now() - start,
+      },
+    };
+  } catch (err) {
+    return {
+      data: empty,
+      status: {
+        id: 'epa-frs',
+        label: 'EPA FRS & Brownfields',
+        agency: 'EPA FRS',
+        status: 'error',
+        message: `EPA FRS failed: ${err instanceof Error ? err.message : 'timeout'}`,
+        latencyMs: Date.now() - start,
+      },
+    };
+  }
+}
+
+/**
+ * 15. USFWS Final Critical Habitat (ESA Listed Species) within 5 km.
+ */
+async function fetchCriticalHabitat(lat: number, lon: number): Promise<{ data: CriticalHabitatSummary; status: DataSourceStatus }> {
+  const start = Date.now();
+  const params = new URLSearchParams({
+    geometry: `${lon.toFixed(6)},${lat.toFixed(6)}`,
+    geometryType: 'esriGeometryPoint',
+    inSR: '4326',
+    distance: '5000',
+    units: 'esriSRUnit_Meter',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'comname,sciname,status,listing_status',
+    returnGeometry: 'false',
+    resultRecordCount: '10',
+    f: 'json',
+  });
+
+  try {
+    const res = await fetchJsonWithTimeout<{
+      features?: { attributes?: { comname?: string; sciname?: string; listing_status?: string } }[];
+    }>(`https://services.arcgis.com/QVENGdaPbd4LUkLV/arcgis/rest/services/USFWS_Critical_Habitat/FeatureServer/0/query?${params.toString()}`, undefined, 6000, 1);
+
+    const habitats = Array.from(
+      new Map(
+        (res.features ?? [])
+          .filter((f) => f.attributes?.comname || f.attributes?.sciname)
+          .map((f) => {
+            const commonName = f.attributes?.comname ?? f.attributes?.sciname ?? 'Listed Species';
+            return [
+              commonName,
+              {
+                commonName,
+                scientificName: f.attributes?.sciname ?? '',
+                listingStatus: f.attributes?.listing_status ?? 'Listed',
+              },
+            ];
+          }),
+      ).values(),
+    );
+
+    return {
+      data: {
+        hasCriticalHabitatWithin5km: habitats.length > 0,
+        habitats,
+      },
+      status: {
+        id: 'usfws-ch',
+        label: 'USFWS Critical Habitat (ESA)',
+        agency: 'USFWS ESA',
+        status: habitats.length > 0 ? 'ok' : 'empty',
+        message: habitats.length > 0 ? `${habitats.length} critical habitat unit(s) ≤5 km.` : 'No ESA critical habitat ≤5 km.',
+        latencyMs: Date.now() - start,
+      },
+    };
+  } catch (err) {
+    return {
+      data: { hasCriticalHabitatWithin5km: false, habitats: [] },
+      status: {
+        id: 'usfws-ch',
+        label: 'USFWS Critical Habitat (ESA)',
+        agency: 'USFWS ESA',
+        status: 'error',
+        message: `USFWS Critical Habitat failed: ${err instanceof Error ? err.message : 'timeout'}`,
+        latencyMs: Date.now() - start,
+      },
+    };
+  }
+}
+
+/**
+ * Main entry: screen a single lat/lon point across all 15 live federal & Oklahoma geospatial APIs concurrently.
  */
 export async function screenPoint(
   lat: number,
   lon: number,
   weights: ScoreWeights = DEFAULT_SCORE_WEIGHTS,
   acreageOverride = 0,
+  envelope?: BoundingBox,
 ): Promise<ScreeningResult> {
   if (!isValidFiniteCoord(lat, lon)) {
     throw new Error('Coordinates must be finite WGS84 decimal degrees.');
@@ -1085,23 +1457,57 @@ export async function screenPoint(
     throw new Error('Coordinates fall outside Oklahoma bounds (33.4–37.1°N, 103.1–94.3°W).');
   }
 
-  // Run all 11 live federal & Oklahoma API queries concurrently, then classify landform using terrain + soil
-  const [soilOut, hydroOut, wetOut, plssOut, boundaryOut, gbifOut, terrainOut, occOut, femaOut, padusOut, epaOut] =
-    await Promise.all([
-      fetchSoil(lat, lon),
-      fetchHydrology(lat, lon),
-      fetchWetlands(lat, lon),
-      fetchPlss(lat, lon),
-      fetchBoundaryContext(lat, lon),
-      fetchGbifNearby(lat, lon),
-      fetchTerrain(lat, lon, emptySoil()),
-      fetchOccWells(lat, lon),
-      fetchFemaFlood(lat, lon),
-      fetchProtectedCorridor(lat, lon),
-      fetchImpairedWaters(lat, lon),
-    ]);
+  const cacheKey = !envelope ? `${lat.toFixed(5)},${lon.toFixed(5)},${Math.round(acreageOverride)}` : null;
+  if (cacheKey) {
+    const hit = screeningCache.get(cacheKey);
+    if (hit && hit.expiresAt > Date.now()) {
+      const compositeScore = computeCompositeScore(
+        hit.value.rivercaneBreakdown.score,
+        hit.value.culturalBreakdown.score,
+        hit.value.feasibilityBreakdown.score,
+        weights,
+      );
+      return { ...hit.value, weights, compositeScore };
+    }
+  }
+
+  // Run all 15 live federal & Oklahoma API queries concurrently
+  const [
+    soilOut,
+    hydroOut,
+    wetOut,
+    plssOut,
+    boundaryOut,
+    gbifOut,
+    terrainOut,
+    occOut,
+    femaOut,
+    padusOut,
+    epaOut,
+    landCoverOut,
+    roadOut,
+    epaFrsOut,
+    chOut,
+  ] = await Promise.all([
+    fetchSoil(lat, lon),
+    fetchHydrology(lat, lon),
+    fetchWetlands(lat, lon),
+    fetchPlss(lat, lon),
+    fetchBoundaryContext(lat, lon),
+    fetchGbifNearby(lat, lon),
+    fetchTerrain(lat, lon, emptySoil()),
+    fetchOccWells(lat, lon, envelope),
+    fetchFemaFlood(lat, lon),
+    fetchProtectedCorridor(lat, lon),
+    fetchImpairedWaters(lat, lon),
+    fetchLandCover(lat, lon),
+    fetchRoadAccess(lat, lon),
+    fetchEpaFacilities(lat, lon, envelope),
+    fetchCriticalHabitat(lat, lon),
+  ]);
 
   terrainOut.data.landformClass = classifyLandform(terrainOut.data, soilOut.data);
+  const historicDistrict = classifyHistoricChoctawDistrict(lat, lon, boundaryOut.data.countyName);
 
   const rivercaneBreakdown = scoreRivercaneAndFlora(
     terrainOut.data,
@@ -1109,6 +1515,7 @@ export async function screenPoint(
     hydroOut.data,
     wetOut.data,
     gbifOut.data,
+    landCoverOut.data,
   );
   const culturalBreakdown = scoreCulturalSensitivity(
     terrainOut.data,
@@ -1126,6 +1533,9 @@ export async function screenPoint(
     padusOut.data,
     occOut.data,
     epaOut.data,
+    roadOut.data,
+    epaFrsOut.data,
+    chOut.data,
   );
 
   const speciesSuitability = evaluateSpeciesSuitability(
@@ -1152,6 +1562,9 @@ export async function screenPoint(
     rivercaneBreakdown.score,
     culturalBreakdown.score,
     epaOut.data,
+    occOut.data,
+    epaFrsOut.data,
+    chOut.data,
   );
 
   const dueDiligenceFlags = buildDueDiligenceFlags(
@@ -1165,6 +1578,9 @@ export async function screenPoint(
     femaOut.data,
     padusOut.data,
     epaOut.data,
+    roadOut.data,
+    epaFrsOut.data,
+    chOut.data,
   );
 
   const playbook = buildAcquisitionPlaybook(
@@ -1175,9 +1591,11 @@ export async function screenPoint(
     femaOut.data,
     padusOut.data,
     epaOut.data,
+    epaFrsOut.data,
+    chOut.data,
   );
 
-  return {
+  const result: ScreeningResult = {
     coordinates: { lat, lon },
     timestamp: new Date().toISOString(),
     terrain: terrainOut.data,
@@ -1186,11 +1604,16 @@ export async function screenPoint(
     wetlands: wetOut.data,
     plss: plssOut.data,
     boundary: boundaryOut.data,
+    historicDistrict,
     gbifNearby: gbifOut.data,
     environmentalRisk: occOut.data,
     femaFlood: femaOut.data,
     protectedCorridor: padusOut.data,
     impairedWaters: epaOut.data,
+    landCover: landCoverOut.data,
+    roadAccess: roadOut.data,
+    epaFacilities: epaFrsOut.data,
+    criticalHabitat: chOut.data,
     dataSources: [
       terrainOut.status,
       soilOut.status,
@@ -1203,6 +1626,10 @@ export async function screenPoint(
       femaOut.status,
       padusOut.status,
       epaOut.status,
+      landCoverOut.status,
+      roadOut.status,
+      epaFrsOut.status,
+      chOut.status,
     ],
     rivercaneBreakdown,
     culturalBreakdown,
@@ -1216,11 +1643,21 @@ export async function screenPoint(
     researchLinks: buildResearchLinks(lat, lon, plssOut.data, boundaryOut.data.countyName),
     disclaimers: PUBLIC_DISCLAIMERS,
   };
+
+  if (cacheKey) {
+    if (screeningCache.size >= CACHE_MAX_ENTRIES) {
+      const oldest = screeningCache.keys().next().value;
+      if (oldest) screeningCache.delete(oldest);
+    }
+    screeningCache.set(cacheKey, { value: result, expiresAt: Date.now() + CACHE_TTL_MS });
+  }
+
+  return result;
 }
 
 /**
- * Screens an entire drawn or imported polygon parcel using geodesic acreage and
- * multi-point interior sampling (centroid + up to 4 quadrant samples).
+ * Screens an entire drawn, imported, or snapped PLSS parcel using geodesic acreage,
+ * full-polygon hazard envelopes, and multi-point interior sampling (with averaged factor breakdowns).
  */
 export async function screenParcel(
   polygon: GeoJsonPolygon,
@@ -1232,6 +1669,7 @@ export async function screenParcel(
 
   const acreage = Number(polygonAreaAcres(polygon).toFixed(2));
   const centroid = getPolygonCentroid(polygon);
+  const bbox = getPolygonBoundingBox(polygon);
   if (!isWithinOklahomaBounds(centroid.lat, centroid.lon)) {
     throw new Error('Parcel centroid falls outside Oklahoma bounds.');
   }
@@ -1240,7 +1678,7 @@ export async function screenParcel(
   const additionalSamples = sampleDefs.slice(1);
 
   const [centerResult, extraResults] = await Promise.all([
-    screenPoint(centroid.lat, centroid.lon, weights, acreage),
+    screenPoint(centroid.lat, centroid.lon, weights, acreage, bbox),
     Promise.allSettled(
       additionalSamples.map(async (s) => {
         const [soilOut, hydroOut, wetOut, terrainOut] = await Promise.all([
@@ -1269,11 +1707,16 @@ export async function screenParcel(
     },
   ];
 
+  const rcBreakdowns = [centerResult.rivercaneBreakdown];
+  const csBreakdowns = [centerResult.culturalBreakdown];
+
   for (const r of extraResults) {
     if (r.status === 'fulfilled') {
       const { s, soilOut, hydroOut, wetOut, terrainOut } = r.value;
-      const rc = scoreRivercaneAndFlora(terrainOut.data, soilOut.data, hydroOut.data, wetOut.data, centerResult.gbifNearby);
+      const rc = scoreRivercaneAndFlora(terrainOut.data, soilOut.data, hydroOut.data, wetOut.data, centerResult.gbifNearby, centerResult.landCover);
       const cs = scoreCulturalSensitivity(terrainOut.data, soilOut.data, hydroOut.data, wetOut.data, centerResult.plss);
+      rcBreakdowns.push(rc);
+      csBreakdowns.push(cs);
       samples.push({
         label: s.label,
         coordinates: s.coordinates,
@@ -1288,6 +1731,21 @@ export async function screenParcel(
     }
   }
 
+  // Average individual factor points so breakdown sums stay consistent with tract averages
+  const averageBreakdown = (list: typeof rcBreakdowns) => {
+    const base = list[0];
+    const factors = base.factors.map((f, idx) => {
+      const avgPts = Math.round(list.reduce((sum, b) => sum + (b.factors[idx]?.points ?? 0), 0) / list.length);
+      return {
+        ...f,
+        points: avgPts,
+        rationale: list.length > 1 ? `${f.rationale} (avg across ${list.length} tract samples)` : f.rationale,
+      };
+    });
+    const score = Math.min(100, Math.max(0, factors.reduce((sum, f) => sum + f.points, 0)));
+    return { score, tier: scoreToTier(score), factors };
+  };
+
   const rcSpread =
     samples.length > 1
       ? Math.max(...samples.map((s) => s.rivercaneScore)) - Math.min(...samples.map((s) => s.rivercaneScore))
@@ -1301,21 +1759,191 @@ export async function screenParcel(
         ? `Heterogeneous tract: ${distinctSoils} distinct SSURGO soil units sampled across ${samples.length} interior points (rivercane score spread: ${rcSpread} pts).`
         : `Relatively uniform tract across ${samples.length} interior samples (score spread: ${rcSpread} pts).`;
 
-  // Average the tract-level rivercane and cultural scores smoothly across samples
-  const avgRivercane = Math.round(samples.reduce((sum, s) => sum + s.rivercaneScore, 0) / samples.length);
-  const avgCultural = Math.round(samples.reduce((sum, s) => sum + s.culturalScore, 0) / samples.length);
-  const compositeScore = computeCompositeScore(avgRivercane, avgCultural, centerResult.feasibilityBreakdown.score, weights);
+  const avgRcBreakdown = averageBreakdown(rcBreakdowns);
+  const avgCsBreakdown = averageBreakdown(csBreakdowns);
+  const compositeScore = computeCompositeScore(avgRcBreakdown.score, avgCsBreakdown.score, centerResult.feasibilityBreakdown.score, weights);
 
   return {
     ...centerResult,
-    rivercaneBreakdown: { ...centerResult.rivercaneBreakdown, score: avgRivercane },
-    culturalBreakdown: { ...centerResult.culturalBreakdown, score: avgCultural },
+    rivercaneBreakdown: avgRcBreakdown,
+    culturalBreakdown: avgCsBreakdown,
     compositeScore,
     polygon,
     acreage,
     sampleCount: samples.length,
     samples,
     variabilityNote,
+  };
+}
+
+/**
+ * 1-Click Snap to Surveyed BLM PLSS Section (640 ac) or Dawes-era Quarter-Quarter Aliquot (40 ac).
+ */
+export async function snapPlssParcel(
+  lat: number,
+  lon: number,
+  level: 'aliquot' | 'section' = 'aliquot',
+): Promise<SnappedPlssParcel> {
+  if (!isValidFiniteCoord(lat, lon) || !isWithinOklahomaBounds(lat, lon)) {
+    throw new Error('Coordinates must be finite and within Oklahoma bounds.');
+  }
+
+  const base = 'https://gis.blm.gov/arcgis/rest/services/Cadastral/BLM_Natl_PLSS_CadNSDI/MapServer';
+  const queryLayer = async (layerId: number) => {
+    const p = new URLSearchParams({
+      geometry: `${lon.toFixed(6)},${lat.toFixed(6)}`,
+      geometryType: 'esriGeometryPoint',
+      inSR: '4326',
+      outSR: '4326',
+      spatialRel: 'esriSpatialRelIntersects',
+      outFields: '*',
+      returnGeometry: 'true',
+      f: 'json',
+    });
+    return fetchJsonWithTimeout<{
+      features?: {
+        attributes?: Record<string, string | number | null>;
+        geometry?: { rings?: number[][][] };
+      }[];
+    }>(`${base}/${layerId}/query?${p.toString()}`, undefined, 9000, 1);
+  };
+
+  let actualLevel: 'aliquot' | 'section' = level;
+  let res = await queryLayer(level === 'aliquot' ? 3 : 2);
+  if ((!res.features || res.features.length === 0) && level === 'aliquot') {
+    actualLevel = 'section';
+    res = await queryLayer(2);
+  }
+  const feat = res.features?.[0];
+  const rawRings = feat?.geometry?.rings;
+  if (!feat || !rawRings || rawRings.length === 0 || !rawRings[0] || rawRings[0].length < 4) {
+    throw new Error('No BLM PLSS polygon found at these coordinates.');
+  }
+
+  const closedRings = rawRings.map((ring) => {
+    const first = ring[0];
+    const last = ring[ring.length - 1];
+    if (first && last && (first[0] !== last[0] || first[1] !== last[1])) {
+      return [...ring, first];
+    }
+    return ring;
+  });
+  const polygon: GeoJsonPolygon = { type: 'Polygon', coordinates: closedRings };
+  const attrs = feat.attributes ?? {};
+  const secRaw = String(attrs.FRSTDIVNO ?? attrs.FRSTDIVLAB ?? '').trim();
+  const secNum = secRaw ? String(Number.parseInt(secRaw, 10) || secRaw) : '';
+  const twpLabel = String(attrs.TWNSHPLAB ?? '').trim();
+  const aliquotRaw = attrs.SECDIVLAB ?? attrs.SECDIVNO ?? attrs.QSEC ?? null;
+  const aliquotLabel = aliquotRaw ? String(aliquotRaw).trim() : null;
+  const merName = attrs.PRINMERCD === '17' ? 'Indian Meridian' : attrs.PRINMER ? String(attrs.PRINMER) : 'OK';
+  const sectionLabel = [secNum ? `Sec. ${secNum}` : null, twpLabel ? `T${twpLabel.replace(/\s+/g, ' R')}` : null, merName].filter(Boolean).join(', ');
+  const gisAcresRaw = Number(attrs.GISACRE);
+  const gisAcres = Number.isFinite(gisAcresRaw) && gisAcresRaw > 0 ? Number(gisAcresRaw.toFixed(2)) : Number(polygonAreaAcres(polygon).toFixed(2));
+  const legalLabel = actualLevel === 'aliquot' && aliquotLabel ? `${aliquotLabel}, ${sectionLabel}` : sectionLabel;
+
+  return {
+    level: actualLevel,
+    legalLabel,
+    sectionLabel,
+    aliquotLabel,
+    gisAcres,
+    polygon,
+  };
+}
+
+/**
+ * Bare-Earth LiDAR Cross-Section Elevation Transect via USGS 3DEP ImageServer getSamples.
+ * Identifies active floodplain rivercane zones vs. elevated flood-free terrace benches.
+ */
+export async function fetchElevationTransect(coords: [number, number][]): Promise<ElevationTransectResult> {
+  if (!Array.isArray(coords) || coords.length < 2) {
+    throw new Error('At least 2 [lon, lat] coordinates are required for an elevation transect.');
+  }
+  for (const [lon, lat] of coords) {
+    if (!isValidFiniteCoord(lat, lon) || !isWithinOklahomaBounds(lat, lon)) {
+      throw new Error('All transect coordinates must be finite and within Oklahoma bounds.');
+    }
+  }
+
+  const geom = JSON.stringify({
+    paths: [coords],
+    spatialReference: { wkid: 4326 },
+  });
+  const params = new URLSearchParams({
+    geometry: geom,
+    geometryType: 'esriGeometryPolyline',
+    sampleCount: '24',
+    returnFirstValueOnly: 'true',
+    f: 'json',
+  });
+  const res = await fetchJsonWithTimeout<{
+    samples?: { location?: { x: number; y: number }; value?: string | number }[];
+  }>(`https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/getSamples?${params.toString()}`, undefined, 8000, 1);
+
+  const rawSamples = (res.samples ?? [])
+    .map((s) => ({
+      lon: s.location?.x ?? 0,
+      lat: s.location?.y ?? 0,
+      elev: parseNumericPixel(s.value),
+    }))
+    .filter((s): s is { lon: number; lat: number; elev: number } => s.elev !== null);
+
+  if (rawSamples.length < 2) {
+    throw new Error('USGS 3DEP returned insufficient bare-earth elevation samples along this line.');
+  }
+
+  const minElevM = Math.min(...rawSamples.map((s) => s.elev));
+  const maxElevM = Math.max(...rawSamples.map((s) => s.elev));
+  let cumM = 0;
+  const samples: ElevationTransectSample[] = rawSamples.map((s, idx) => {
+    if (idx > 0) {
+      cumM += haversineDistanceM(
+        { lat: rawSamples[idx - 1].lat, lon: rawSamples[idx - 1].lon },
+        { lat: s.lat, lon: s.lon },
+      );
+    }
+    const prev = idx > 0 ? rawSamples[idx - 1] : s;
+    const segM = idx > 0 ? haversineDistanceM({ lat: prev.lat, lon: prev.lon }, { lat: s.lat, lon: s.lon }) : 1;
+    const slopeDeg = idx > 0 && segM > 0.5 ? Math.abs((Math.atan((s.elev - prev.elev) / segM) * 180) / Math.PI) : 0;
+    const relM = s.elev - minElevM;
+
+    let zone: ElevationTransectSample['zone'] = 'Upland Slope';
+    if (relM <= 0.9) zone = 'Channel / Riparian Edge';
+    else if (relM <= 3.0 && slopeDeg <= 5.0) zone = 'Active Floodplain (Cane Zone)';
+    else if (relM > 2.2 && relM <= 12.0 && slopeDeg <= 4.5) zone = 'Flood-Free Terrace Bench';
+
+    return {
+      index: idx,
+      lat: s.lat,
+      lon: s.lon,
+      distanceM: Math.round(cumM),
+      distanceFt: Math.round(cumM * 3.28084),
+      elevationM: Number(s.elev.toFixed(2)),
+      elevationFt: Number((s.elev * 3.28084).toFixed(1)),
+      slopeDeg: Number(slopeDeg.toFixed(1)),
+      zone,
+    };
+  });
+
+  const totalDistanceFt = Math.round(cumM * 3.28084);
+  const terraceBenchDetected = samples.some((s) => s.zone === 'Flood-Free Terrace Bench');
+  const reliefFt = Number(((maxElevM - minElevM) * 3.28084).toFixed(1));
+  const rivercaneBufferAcres50ft = Number(((totalDistanceFt * 50) / 43560).toFixed(2));
+
+  const summary = terraceBenchDetected
+    ? `Detected flood-free terrace bench (~${reliefFt} ft total relief) above active bottomland — classic historic habitation & stewardship landform.`
+    : `Valley cross-section spans ${reliefFt} ft vertical relief (${totalDistanceFt.toLocaleString()} ft horizontal).`;
+
+  return {
+    samples,
+    totalDistanceM: Math.round(cumM),
+    totalDistanceFt,
+    minElevationFt: Number((minElevM * 3.28084).toFixed(1)),
+    maxElevationFt: Number((maxElevM * 3.28084).toFixed(1)),
+    reliefFt,
+    rivercaneBufferAcres50ft,
+    terraceBenchDetected,
+    summary,
   };
 }
 
@@ -1344,6 +1972,32 @@ export async function fetchChoctawBoundary(): Promise<{ geojson: GeoJsonFeatureC
 }
 
 /**
+ * Fetches SE Oklahoma GBIF occurrence counts for all 15 cultural species in parallel with caching.
+ */
+export async function fetchAllGbifSpeciesCounts(): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  await Promise.allSettled(
+    CHOCTAW_CULTURAL_SPECIES.map(async (sp) => {
+      const p = new URLSearchParams({
+        taxonKey: String(sp.gbifTaxonKey),
+        decimalLatitude: '33.60,35.50',
+        decimalLongitude: '-96.65,-94.40',
+        hasCoordinate: 'true',
+        limit: '0',
+      });
+      const res = await fetchJsonWithTimeout<{ count?: number }>(
+        `https://api.gbif.org/v1/occurrence/search?${p.toString()}`,
+        undefined,
+        7000,
+        1,
+      );
+      counts[sp.scientificName] = res.count ?? 0;
+    }),
+  );
+  return counts;
+}
+
+/**
  * Fetches public GBIF botanical occurrence points across southeastern Oklahoma
  * (Choctaw Nation 10.5-county region).
  */
@@ -1359,12 +2013,13 @@ export async function fetchGbifCulturalSpecies(scientificName?: string): Promise
   const queryName = match?.scientificName ?? 'Arundinaria gigantea';
 
   const p = new URLSearchParams({
-    scientificName: queryName,
     decimalLatitude: '33.60,35.50',
     decimalLongitude: '-96.65,-94.40',
     hasCoordinate: 'true',
     limit: '100',
   });
+  if (match?.gbifTaxonKey) p.set('taxonKey', String(match.gbifTaxonKey));
+  else p.set('scientificName', queryName);
 
   const res = await fetchJsonWithTimeout<{
     count?: number;
@@ -1381,7 +2036,7 @@ export async function fetchGbifCulturalSpecies(scientificName?: string): Promise
       county?: string;
       coordinateUncertaintyInMeters?: number;
     }[];
-  }>(`https://api.gbif.org/v1/occurrence/search?${p.toString()}`, undefined, 12000);
+  }>(`https://api.gbif.org/v1/occurrence/search?${p.toString()}`, undefined, 10000, 1);
 
   const records: GbifRecord[] = (res.results ?? [])
     .filter((r) => typeof r.decimalLatitude === 'number' && typeof r.decimalLongitude === 'number')
