@@ -1,3 +1,4 @@
+import { Economics } from './Economics.tsx';
 import { useMemo, useState } from 'react';
 import { ArrowRight, ChevronRight, Database, Droplets, ExternalLink, MapPinned, Mountain, Trees, Waves } from 'lucide-react';
 import type { Region, County, Mine } from '@shared/region.ts';
@@ -132,7 +133,7 @@ export function Atlas({state,id,setId,jump,onCounty}:{state:RegionState;id:strin
  <section className="county-banner"><div><h2>{c.name} County</h2><p>{meta.seat} · FIPS {c.id}</p></div>
  {[[c.mines,'Mine areas'],[c.stations,'Quality sites'],[c.dams,'Dam records'],[c.crossings,'Road crossings']].map(([n,l])=><div key={l}><strong>{fmt(n as number)}</strong><small>{l}</small></div>)}
  <button className="btn" onClick={()=>onCounty(meta.center.lat,meta.center.lon)}><MapPinned size={16}/>View county</button></section>
- <div className="context-stack"><MineSearch items={mines} jump={jump}/>
+ <div className="context-stack"><Economics id={c.id}/><MineSearch items={mines} jump={jump}/>
  <section className="regional-box"><h3>Stream connectivity</h3><p>National Aquatic Barrier Inventory · {day(d.dates.wsm_landscape)}</p>
  <div className="pair">Unsurveyed road crossings<b>{fmt(c.unsurveyed)}</b></div><div className="pair">Ranked small barriers<b>{fmt(c.barriers)}</b></div>
  <p>Review crossing condition and fish passage. Dam counts above use the separate USACE inventory.</p></section></div>

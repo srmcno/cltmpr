@@ -1,3 +1,4 @@
+import { BriefButton } from './BriefButton.tsx';
 import { LOCAL_CONTEXT_LABELS } from '@shared/choctawData.ts';
 import { computeGrantStackEstimate } from '@shared/scoring.ts';
 import { attachDialogLightDismiss } from '@/lib/dialogFallback.ts';
@@ -446,6 +447,7 @@ export function ParcelDossierDialog({
               <MapPin size={14} aria-hidden="true" />
               <span>Locate</span>
             </button>
+            <BriefButton parcel={draft}/>
             <button type="button" className="btn btn-sm" disabled={draft.sensitivityTier==='thpo_restricted'} onClick={() => window.print()}>
               <Printer size={14} aria-hidden="true" />
               <span>Print Brief</span>

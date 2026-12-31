@@ -194,3 +194,5 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #c1
  .dialog-footer .btn-primary{order:-1}
  .dialog-footer .btn[style]{margin-right:0!important}
 }
+
+.economics table{width:100%;font-size:12px;border-collapse:collapse}.economics :is(th,td){padding:8px 3px;text-align:right;border-bottom:1px solid var(--border-subtle);font-variant-numeric:tabular-nums}.economics :is(th,td):first-child{text-align:left}.economics details a{display:block;padding:5px 0;color:var(--accent-forest)}.economics summary{cursor:pointer;font-weight:700}.economics select{font-size:12px;max-width:52%;padding:5px;color:var(--ink-primary);background:var(--bg-surface);border:1px solid var(--border-strong);border-radius:6px}

@@ -27,6 +27,7 @@ import {
   Trees,
   Waves,
 } from 'lucide-react';
+import { BriefButton } from './BriefButton.tsx';
 import { useState } from 'react';
 import { AtlasEntry, SiteContext, Sources } from './Regional.tsx';
 import type { RegionState } from '../lib/region.ts';
@@ -331,6 +332,7 @@ export function InspectorPanel({
               <Mountain size={14} aria-hidden="true" />
               <span>{transectLoading ? 'Sampling…' : '600m Transect'}</span>
             </button>
+            <BriefButton result={result} parcel={saved} score={liveComposite}/>
             <button type="button" className="btn btn-earth btn-sm" onClick={onOpenContactSheet}>
               <Eye size={14} aria-hidden="true" />
               <span>4-Panel Sheet</span>
