@@ -1,8 +1,8 @@
 import { CHOCTAW_COUNTIES, LANDMARK_PRESETS } from '@shared/choctawData.ts';
-import { BookOpen, Compass, Database, FileSpreadsheet, Moon, ShieldCheck, Sprout, Sun, WifiOff } from 'lucide-react';
+import { BookOpen, MapPinned, Compass, Database, FileSpreadsheet, Moon, ShieldCheck, Sprout, Sun, WifiOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-export type ActiveTab = 'map' | 'pipeline' | 'flora' | 'methodology';
+export type ActiveTab = 'map' | 'atlas' | 'pipeline' | 'flora' | 'methodology';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -65,9 +65,7 @@ export function Header({
   return (
     <header className="app-header">
       <div className="brand-group">
-        <div className="brand-mark" aria-hidden="true">
-          <Compass size={20} strokeWidth={2.2} />
-        </div>
+        <img className="brand-mark" src="/seal-white.png" alt="Great Seal of the Choctaw Nation" />
         <div className="brand-title">
           <h1>CLTMPR</h1>
           <span className="brand-subtitle">Choctaw Nation Tribal Land Reclamation</span>
@@ -77,19 +75,22 @@ export function Header({
       <nav className="primary-nav" aria-label="Primary" role="tablist">
         <button type="button" role="tab" aria-selected={activeTab === 'map'} className="nav-tab" onClick={() => onTabChange('map')}>
           <Compass size={15} aria-hidden="true" />
-          <span>Map Explorer</span>
+          <span>Map</span>
+        </button>
+        <button type="button" role="tab" aria-selected={activeTab === 'atlas'} className="nav-tab" onClick={() => onTabChange('atlas')}>
+          <MapPinned size={16} aria-hidden="true" /><span>Counties</span>
         </button>
         <button type="button" role="tab" aria-selected={activeTab === 'pipeline'} className="nav-tab" onClick={() => onTabChange('pipeline')}>
           <FileSpreadsheet size={15} aria-hidden="true" />
-          <span>Pipeline ({parcelCount})</span>
+          <span>Tracts{parcelCount>0?' · '+parcelCount:''}</span>
         </button>
         <button type="button" role="tab" aria-selected={activeTab === 'flora'} className="nav-tab" onClick={() => onTabChange('flora')}>
           <Sprout size={15} aria-hidden="true" />
-          <span>Cultural Flora</span>
+          <span>Flora</span>
         </button>
         <button type="button" role="tab" aria-selected={activeTab === 'methodology'} className="nav-tab" onClick={() => onTabChange('methodology')}>
           <BookOpen size={15} aria-hidden="true" />
-          <span>Methodology</span>
+          <span>Guide</span>
         </button>
       </nav>
 
@@ -112,7 +113,7 @@ export function Header({
             e.target.value = '';
           }}
         >
-          <option value="">Jump to county or corridor…</option>
+          <option value="">Quick jump…</option>
           <optgroup label="Study Corridors">
             {LANDMARK_PRESETS.map((lm) => (
               <option key={lm.id} value={`landmark:${lm.id}`}>
@@ -120,7 +121,7 @@ export function Header({
               </option>
             ))}
           </optgroup>
-          <optgroup label="10.5 Reservation Counties">
+          <optgroup label="Study counties">
             {CHOCTAW_COUNTIES.map((c) => (
               <option key={c.fips} value={`county:${c.fips}`}>
                 {c.name} County ({c.seat})
@@ -139,15 +140,15 @@ export function Header({
           {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
         </button>
 
-        <button type="button" className="header-btn" onClick={onOpenSovereignty} title="Indigenous Data Sovereignty Guardrails">
+        <button type="button" className="header-btn" aria-label="Data use and sovereignty" onClick={onOpenSovereignty} title="Indigenous Data Sovereignty Guardrails">
           <ShieldCheck size={14} aria-hidden="true" />
-          <span>Public PoC</span>
+          <span>Data use</span>
         </button>
 
-        <button type="button" className="header-btn" onClick={onOpenAuth}>
+        <button type="button" className="header-btn" aria-label={userEmail?'Account':isSupabaseConfigured?'Sign in':'On-device storage'} onClick={onOpenAuth}>
           <Database size={14} aria-hidden="true" />
           <span>
-            {userEmail ? userEmail.split('@')[0] : storageMode === 'supabase' ? 'Supabase' : isSupabaseConfigured ? 'Sign In' : 'Local'}
+            {userEmail ? userEmail.split('@')[0] : storageMode === 'supabase' ? 'Supabase' : isSupabaseConfigured ? 'Sign In' : 'On device'}
           </span>
         </button>
       </div>

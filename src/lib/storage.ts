@@ -160,23 +160,17 @@ export const SAMPLE_POC_PARCELS: CandidateParcel[] = [
 function readLocal(): CandidateParcel[] {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(SAMPLE_POC_PARCELS));
-      return SAMPLE_POC_PARCELS;
-    }
-    const parsed = JSON.parse(raw) as CandidateParcel[];
-    return Array.isArray(parsed) ? parsed : SAMPLE_POC_PARCELS;
+    if(raw===null)return [];
+    const parsed = JSON.parse(raw);
+    if(!Array.isArray(parsed)) throw Error();
+    return parsed;
   } catch {
-    return SAMPLE_POC_PARCELS;
+    throw Error('Unable to read local tracts. Existing browser data has been left intact.');
   }
 }
 
 function writeLocal(items: CandidateParcel[]): void {
-  try {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(items));
-  } catch {
-    // Ignore quota errors gracefully
-  }
+  localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify(items));
 }
 
 function mapSupabaseRow(row: Record<string, unknown>): CandidateParcel {
@@ -298,8 +292,10 @@ export async function deleteParcel(id: string): Promise<void> {
 }
 
 export function resetSampleParcels(): CandidateParcel[] {
-  writeLocal(SAMPLE_POC_PARCELS);
-  return SAMPLE_POC_PARCELS;
+  const saved=readLocal();
+  const next=[...saved,...SAMPLE_POC_PARCELS.filter(s=>!saved.some(p=>p.id===s.id))];
+  writeLocal(next);
+  return next;
 }
 
 export function exportParcelsToGeoJson(
@@ -314,7 +310,7 @@ export function exportParcelsToGeoJson(
       type: 'Feature',
       geometry: p.boundary ?? { type: 'Point', coordinates: [p.centroid.lon, p.centroid.lat] },
       properties: {
-        id: p.id,
+        id: mode==='external_redacted'&&isSensitiveForExternalExport(p)?'withheld':p.id,
         name: p.name,
         county: p.county,
         historicDistrict: p.historicDistrict ?? '',
@@ -359,11 +355,14 @@ export function exportParcelsToCsv(
     'Checklist Completed',
     'Notes',
   ];
-  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const esc = (v:unknown) => {
+    const text=String(v??'').replace(/"/g,'""');
+    return '"'+(typeof v==='string' && /^\s*[=+@-]/.test(text) && !/^-\d+(\.\d+)?$/.test(text)?"'":"")+text+'"';
+  };
   const rows = safe.map((p) => {
     const done = p.checklist.filter((c) => c.completed).length;
     return [
-      p.id,
+      mode==='external_redacted'&&isSensitiveForExternalExport(p)?'withheld':p.id,
       p.name,
       p.county,
       p.historicDistrict ?? '',

@@ -96,7 +96,11 @@ async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit, timeoutM
         }
         throw new Error(`HTTP ${res.status}`);
       }
-      return (await res.json()) as T;
+      const payload = await res.json();
+      if (payload?.error || (url.includes('/query?') && !Array.isArray(payload?.features))) {
+        throw new Error(payload?.error?.message || 'No readable feature collection');
+      }
+      return payload as T;
     } catch (err) {
       lastErr = err;
       if (attempt < retries) {
@@ -287,7 +291,7 @@ async function fetchSoil(lat: number, lon: number): Promise<{ data: SoilSummary;
 
   const fLon = lon.toFixed(6);
   const fLat = lat.toFixed(6);
-  const query = `SELECT TOP 1 mu.mukey, mu.musym, mu.muname, c.compname, c.comppct_r, c.drainagecl, c.hydricrating, c.taxorder, muagg.flodfreqdcd, muagg.wtdepannmin
+  const query = `SELECT TOP 1 mu.mukey, mu.musym, mu.muname, c.compname, c.comppct_r, c.drainagecl, c.hydricrating, c.taxorder, muagg.flodfreqdcd, muagg.wtdepannmin, mu.farmlndcl, c.hydgrp, c.slope_r, c.nirrcapcl, c.tfact
 FROM mapunit mu
 INNER JOIN component c ON c.mukey = mu.mukey AND c.majcompflag = 'Yes'
 LEFT JOIN muaggatt muagg ON muagg.mukey = mu.mukey
@@ -337,6 +341,7 @@ ORDER BY c.comppct_r DESC`;
 
     return {
       data: {
+        farmland:r[10]??null,hydrologicGroup:r[11]??null,componentSlopePct:r[12]??null,capability:r[13]??null,soilLossTolerance:r[14]??null,
         mukey: r[0] ?? null,
         musym: r[1] ?? null,
         muname,
@@ -388,7 +393,7 @@ async function fetchHydrology(lat: number, lon: number): Promise<{ data: Hydrolo
     spatialRel: 'esriSpatialRelIntersects',
     outFields: 'gnis_name,ftype,fcode,permanent_identifier',
     returnGeometry: 'true',
-    resultRecordCount: '40',
+    resultRecordCount: '120',
     f: 'json',
   });
 
@@ -479,7 +484,7 @@ async function fetchWetlands(lat: number, lon: number): Promise<{ data: WetlandS
     spatialRel: 'esriSpatialRelIntersects',
     outFields: 'ATTRIBUTE,WETLAND_TYPE,ACRES',
     returnGeometry: 'false',
-    resultRecordCount: '40',
+    resultRecordCount: '120',
     f: 'json',
   });
 
@@ -524,7 +529,7 @@ async function fetchWetlands(lat: number, lon: number): Promise<{ data: WetlandS
         label: 'National Wetlands Inventory',
         agency: 'USFWS',
         status: list.length > 0 ? 'ok' : 'empty',
-        message: list.length > 0 ? `${list.length} wetlands (${totalAcres.toFixed(1)} ac) within 1 km.` : 'No NWI wetlands within 1 km.',
+        message: list.length > 0 ? `${list.length} wetland features near the point (1 km query). Full feature areas extend beyond this radius.` : 'No NWI wetlands within 1 km.',
         latencyMs: Date.now() - start,
       },
     };
@@ -814,10 +819,10 @@ async function fetchOccWells(
   const dLat = 0.009; // ~1 km
   const dLon = 0.011;
   const geom = JSON.stringify({
-    xmin: envelope ? envelope.west - 0.003 : lon - dLon,
-    ymin: envelope ? envelope.south - 0.003 : lat - dLat,
-    xmax: envelope ? envelope.east + 0.003 : lon + dLon,
-    ymax: envelope ? envelope.north + 0.003 : lat + dLat,
+    xmin: envelope ? envelope.west - dLon : lon - dLon,
+    ymin: envelope ? envelope.south - dLat : lat - dLat,
+    xmax: envelope ? envelope.east + dLon : lon + dLon,
+    ymax: envelope ? envelope.north + dLat : lat + dLat,
     spatialReference: { wkid: 4326 },
   });
   const params = new URLSearchParams({
@@ -827,7 +832,7 @@ async function fetchOccWells(
     spatialRel: 'esriSpatialRelIntersects',
     outFields: 'api,well_name,operator,wellstatus,welltype',
     returnGeometry: 'false',
-    resultRecordCount: '50',
+    resultRecordCount: '200',
     f: 'json',
   });
   const empty: OilGasLiabilitySummary = {
@@ -836,7 +841,7 @@ async function fetchOccWells(
     inactiveWells: 0,
     orphanWells: 0,
     pluggedWells: 0,
-    riskLevel: 'Clear',
+    riskLevel: 'Unknown',
     nearestWells: [],
   };
 
@@ -870,14 +875,14 @@ async function fetchOccWells(
       else if (st === 'IN' || st.includes('INACT') || st.includes('SHUT') || st === 'SI' || st === 'TA') inactiveWells++;
       else if (st === 'PA' || st.includes('PLUG') || st === 'DRY' || st === 'AB') pluggedWells++;
       else if (st === 'AC' || st.includes('ACT') || st === 'PR' || st === 'OT') activeWells++;
-      else pluggedWells++;
+      // Unknown codes remain unclassified.
     }
     const riskLevel: OilGasLiabilitySummary['riskLevel'] =
       orphanWells > 0 || inactiveWells > 0
         ? 'High'
         : activeWells > 0
           ? 'Moderate'
-          : pluggedWells > 0
+          : feats.length > pluggedWells ? 'Unknown' : pluggedWells > 0
             ? 'Low'
             : 'Clear';
 
@@ -922,10 +927,10 @@ async function fetchFemaFlood(lat: number, lon: number): Promise<{ data: FemaFlo
     f: 'json',
   });
   const fallback: FemaFloodSummary = {
-    zone: 'Zone X / Unmapped',
+    zone: 'Unverified',
     subtype: null,
     isSpecialFloodHazardArea: false,
-    summary: 'Outside mapped FEMA Special Flood Hazard Area (or rural area pending FEMA modernization).',
+    summary: 'Flood status unknown. Check FEMA mapping and local flood records.',
   };
 
   try {
@@ -940,7 +945,7 @@ async function fetchFemaFlood(lat: number, lon: number): Promise<{ data: FemaFlo
     if (!a?.FLD_ZONE) {
       return {
         data: fallback,
-        status: { id: 'fema-nfhl', label: 'FEMA Flood Hazard Zone', agency: 'FEMA', status: 'empty', message: 'Unmapped / Zone X', latencyMs: Date.now() - start },
+        status: { id: 'fema-nfhl', label: 'FEMA Flood Hazard Zone', agency: 'FEMA', status: 'empty', message: 'No zone returned. Verify flood status.', latencyMs: Date.now() - start },
       };
     }
     const zone = a.FLD_ZONE;
@@ -950,7 +955,7 @@ async function fetchFemaFlood(lat: number, lon: number): Promise<{ data: FemaFlo
         zone,
         subtype: a.ZONE_SUBTY ?? null,
         isSpecialFloodHazardArea: isSfha,
-        summary: isSfha ? `Special Flood Hazard Area (${zone}${a.ZONE_SUBTY ? ` — ${a.ZONE_SUBTY}` : ''}).` : `Minimal/moderate flood hazard (${zone}).`,
+        summary: isSfha ? `Special Flood Hazard Area (${zone}${a.ZONE_SUBTY ? ` — ${a.ZONE_SUBTY}` : ''}).` : `Mapped FEMA zone (${zone}).`,
       },
       status: { id: 'fema-nfhl', label: 'FEMA Flood Hazard Zone', agency: 'FEMA', status: 'ok', message: `Zone ${zone}`, latencyMs: Date.now() - start },
     };
@@ -1053,54 +1058,55 @@ async function fetchImpairedWaters(lat: number, lon: number): Promise<{ data: Im
     spatialRel: 'esriSpatialRelIntersects',
     outFields: 'assessmentunitname,overallstatus,isimpaired',
     returnGeometry: 'false',
-    resultRecordCount: '15',
+    resultRecordCount: '100',
     f: 'json',
   });
   const empty: ImpairedWatersSummary = {
     hasImpairedWaterWithin5km: false,
     impairedUnits: [],
-    estimatedNitrogenBenefitNote: 'Restored 50-ft Giant Rivercane riparian buffers can absorb up to 100% of shallow agricultural nitrogen runoff.',
+    estimatedNitrogenBenefitNote: 'Assessment unavailable. Verify impaired waters with EPA.',
   };
 
   try {
-    const res = await fetchJsonWithTimeout<{
-      features?: { attributes?: { assessmentunitname?: string; overallstatus?: string; isimpaired?: string } }[];
-    }>(
-      `https://gispub.epa.gov/arcgis/rest/services/OW/ATTAINS_Assessment/MapServer/1/query?${params.toString()}`,
-      undefined,
-      7000,
-    );
-    const list = (res.features ?? [])
-      .map((f) => {
-        const a = f.attributes ?? {};
-        const status = a.overallstatus ?? 'Unknown';
-        const isImpaired = (a.isimpaired ?? '').toUpperCase() === 'Y' || /not support|impair/i.test(status);
-        return { name: a.assessmentunitname ?? 'Unnamed Reach', status, isImpaired };
-      })
-      .filter((u, idx, arr) => arr.findIndex((x) => x.name === u.name) === idx);
-    const hasImpaired = list.some((u) => u.isImpaired);
+    type Unit = {attributes:{assessmentunitname?:string;assessmentunitidentifier?:string;overallstatus?:string;isimpaired?:string;organizationid?:string}};
+    params.set('outFields','assessmentunitname,assessmentunitidentifier,organizationid,overallstatus,isimpaired');
+    params.set('resultRecordCount','250');
+    const parts=await Promise.allSettled([1,2].map(layer=>fetchJsonWithTimeout<{features:Unit[];exceededTransferLimit?:boolean}>(
+      'https://gispub.epa.gov/arcgis/rest/services/OW/ATTAINS_Assessment/MapServer/'+layer+'/query?'+params,undefined,7000,0)));
+    if(parts.every(p=>p.status==='rejected'))throw Error('Lines and areas unavailable');
+    const partial=parts.some(p=>p.status==='rejected'||p.value.exceededTransferLimit);
+    const units=new Map<string,ImpairedWatersSummary['impairedUnits'][number]>();
+    for(const part of parts)if(part.status==='fulfilled')for(const {attributes:a} of part.value.features){
+      const status=a.overallstatus??'Unknown';
+      const isImpaired=/^y(es)?$/i.test(a.isimpaired??'') || /not support|^impaired/i.test(status);
+      const name=a.assessmentunitname??a.assessmentunitidentifier??'Unnamed water';
+      const key=[a.organizationid,a.assessmentunitidentifier??name].join('/');
+      if(!units.has(key)||isImpaired)units.set(key,{name,status,isImpaired,sourceId:key});
+    }
+    const list=[...units.values()].sort((a,b)=>Number(b.isImpaired)-Number(a.isImpaired));
+    const hasImpaired=list.some(u=>u.isImpaired);
 
     return {
       data: {
         hasImpairedWaterWithin5km: hasImpaired,
         impairedUnits: list.slice(0, 6),
         estimatedNitrogenBenefitNote: hasImpaired
-          ? 'IMPAIRED WATERSHED MATCH: Planting/restoring a 50-ft Giant Rivercane buffer here supports EPA 319 nitrogen-reduction targets.'
-          : 'No EPA 303(d) impaired reach flagged within 5 km; rivercane buffers still protect baseline watershed quality.',
+          ? 'Check the listed cause and watershed plan before selecting buffer treatments.'
+          : 'No impairment flag in returned records. Confirm assessment coverage.',
       },
       status: {
         id: 'epa-attains',
-        label: '303(d) Impaired Waters',
+        label: 'ATTAINS assessed waters',
         agency: 'U.S. EPA',
-        status: list.length > 0 ? 'ok' : 'empty',
-        message: hasImpaired ? 'Impaired waterway within 5 km!' : list.length > 0 ? `${list.length} assessed reach(es) within 5 km.` : 'No assessed reaches within 5 km.',
+        status: partial ? 'fallback' : list.length > 0 ? 'ok' : 'empty',
+        message: partial ? 'Partial EPA coverage. Verify reaches and water bodies.' : hasImpaired ? 'Impaired waterway within 5 km!' : list.length > 0 ? `${list.length} assessed reach(es) within 5 km.` : 'No assessed reaches within 5 km.',
         latencyMs: Date.now() - start,
       },
     };
   } catch (err) {
     return {
       data: empty,
-      status: { id: 'epa-attains', label: '303(d) Impaired Waters', agency: 'U.S. EPA', status: 'error', message: `EPA ATTAINS failed: ${err instanceof Error ? err.message : 'timeout'}`, latencyMs: Date.now() - start },
+      status: { id: 'epa-attains', label: 'ATTAINS assessed waters', agency: 'U.S. EPA', status: 'error', message: `EPA ATTAINS failed: ${err instanceof Error ? err.message : 'timeout'}`, latencyMs: Date.now() - start },
     };
   }
 }
@@ -1139,6 +1145,7 @@ async function fetchLandCover(lat: number, lon: number): Promise<{ data: LandCov
       fetchJsonWithTimeout<{ features?: { properties?: { PALETTE_INDEX?: number } }[] }>(tccUrl, undefined, 5500, 0),
     ]);
 
+    if (lcRes.status === 'rejected') throw new Error('Land cover unavailable');
     const code =
       lcRes.status === 'fulfilled' && typeof lcRes.value.features?.[0]?.properties?.PALETTE_INDEX === 'number'
         ? lcRes.value.features[0].properties.PALETTE_INDEX
@@ -1153,7 +1160,9 @@ async function fetchLandCover(lat: number, lon: number): Promise<{ data: LandCov
     const isDeveloped = code !== null && [22, 23, 24].includes(code);
 
     let restorationPosture: LandCoverSummary['restorationPosture'] = 'Open-Land Reforestation & Cane Planting';
-    if (isDeveloped) restorationPosture = 'Developed / Non-Habitat';
+    if (code === null) restorationPosture = 'Check land cover';
+    else if (code === 11) restorationPosture = 'Open water';
+    else if (isDeveloped) restorationPosture = 'Developed / Non-Habitat';
     else if (isForestedOrWetland && (treeCanopyPct === null || treeCanopyPct >= 55)) restorationPosture = 'Protect Intact Canopy';
     else if (isForestedOrWetland || (treeCanopyPct !== null && treeCanopyPct >= 25)) restorationPosture = 'Interplant / Understory Release';
 
@@ -1175,7 +1184,7 @@ async function fetchLandCover(lat: number, lon: number): Promise<{ data: LandCov
         nlcdClass: 'Unavailable',
         treeCanopyPct: null,
         isForestedOrWetland: false,
-        restorationPosture: 'Interplant / Understory Release',
+        restorationPosture: 'Check land cover',
       },
       status: {
         id: 'mrlc-nlcd',
@@ -1204,7 +1213,7 @@ async function fetchRoadAccess(lat: number, lon: number): Promise<{ data: RoadAc
     spatialRel: 'esriSpatialRelIntersects',
     outFields: 'BASENAME,NAME,MTFCC',
     returnGeometry: 'true',
-    resultRecordCount: '15',
+    resultRecordCount: '100',
     f: 'json',
   });
 
@@ -1298,7 +1307,7 @@ async function fetchEpaFacilities(
           spatialRel: 'esriSpatialRelIntersects',
           outFields: 'PRIMARY_NAME,PGM_SYS_ACRNM,INTEREST_TYPE',
           returnGeometry: 'false',
-          resultRecordCount: '25',
+          resultRecordCount: '150',
           f: 'json',
         }
       : {
@@ -1310,7 +1319,7 @@ async function fetchEpaFacilities(
           spatialRel: 'esriSpatialRelIntersects',
           outFields: 'PRIMARY_NAME,PGM_SYS_ACRNM,INTEREST_TYPE',
           returnGeometry: 'false',
-          resultRecordCount: '25',
+          resultRecordCount: '150',
           f: 'json',
         },
   );
@@ -1384,7 +1393,7 @@ async function fetchCriticalHabitat(lat: number, lon: number): Promise<{ data: C
     spatialRel: 'esriSpatialRelIntersects',
     outFields: 'comname,sciname,status,listing_status',
     returnGeometry: 'false',
-    resultRecordCount: '10',
+    resultRecordCount: '75',
     f: 'json',
   });
 
@@ -1443,6 +1452,19 @@ async function fetchCriticalHabitat(lat: number, lon: number): Promise<{ data: C
 /**
  * Main entry: screen a single lat/lon point across all 15 live federal & Oklahoma geospatial APIs concurrently.
  */
+async function fetchWatershed(lat:number,lon:number){
+  const start=Date.now();
+  const status={id:'usgs-wbd',label:'WBD subwatershed',agency:'USGS'};
+  const p = new URLSearchParams({geometry:lon+','+lat,geometryType:'esriGeometryPoint',inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'name,huc12,tohuc',returnGeometry:'false',f:'json'});
+  try{
+    const result=await fetchJsonWithTimeout<{features:{attributes:{name:string;huc12:string;tohuc?:string}}[]}>(
+      'https://hydro.nationalmap.gov/arcgis/rest/services/wbd/MapServer/6/query?'+p,undefined,6500,0);
+    const a=result.features[0]?.attributes;
+    const data=a?.huc12 ? {name:a.name,huc12:a.huc12,downstream:a.tohuc??null}:undefined;
+    return {data,status:{...status,status:data?'ok' as const:'empty' as const,message:data?data.name+' · '+data.huc12:'No subwatershed returned',latencyMs:Date.now()-start}};
+  }catch{return {data:undefined,status:{...status,status:'error' as const,message:'Subwatershed unavailable',latencyMs:Date.now()-start}}}
+}
+
 export async function screenPoint(
   lat: number,
   lon: number,
@@ -1471,7 +1493,7 @@ export async function screenPoint(
     }
   }
 
-  // Run all 15 live federal & Oklahoma API queries concurrently
+  // Run all live federal & Oklahoma API queries concurrently
   const [
     soilOut,
     hydroOut,
@@ -1487,7 +1509,7 @@ export async function screenPoint(
     landCoverOut,
     roadOut,
     epaFrsOut,
-    chOut,
+    chOut, watershedOut,
   ] = await Promise.all([
     fetchSoil(lat, lon),
     fetchHydrology(lat, lon),
@@ -1503,7 +1525,7 @@ export async function screenPoint(
     fetchLandCover(lat, lon),
     fetchRoadAccess(lat, lon),
     fetchEpaFacilities(lat, lon, envelope),
-    fetchCriticalHabitat(lat, lon),
+    fetchCriticalHabitat(lat, lon), fetchWatershed(lat,lon),
   ]);
 
   terrainOut.data.landformClass = classifyLandform(terrainOut.data, soilOut.data);
@@ -1614,8 +1636,9 @@ export async function screenPoint(
     roadAccess: roadOut.data,
     epaFacilities: epaFrsOut.data,
     criticalHabitat: chOut.data,
+    watershed: watershedOut.data,
     dataSources: [
-      terrainOut.status,
+      watershedOut.status, terrainOut.status,
       soilOut.status,
       hydroOut.status,
       wetOut.status,
@@ -1644,7 +1667,13 @@ export async function screenPoint(
     disclaimers: PUBLIC_DISCLAIMERS,
   };
 
-  if (cacheKey) {
+  const gaps=result.dataSources.filter(s=>s.status==='error'||(s.id==='fema-nfhl'&&s.status!=='ok'));
+  if(gaps.length){
+    const warning='Verify missing evidence before ranking this site — '+gaps.map(s=>s.label).join(', ')+'.';
+    result.dueDiligenceFlags.unshift(warning);
+    result.playbook.recommendedSteps.unshift(warning);
+  }
+  if (cacheKey && !gaps.length) {
     if (screeningCache.size >= CACHE_MAX_ENTRIES) {
       const oldest = screeningCache.keys().next().value;
       if (oldest) screeningCache.delete(oldest);

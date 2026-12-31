@@ -21,6 +21,7 @@ interface PipelineViewProps {
   parcels: CandidateParcel[];
   onOpenDossier: (parcel: CandidateParcel) => void;
   onFocusOnMap: (parcel: CandidateParcel) => void;
+  onStart:()=>void;
   onResetSamples: () => void;
   onReScreenParcel: (parcel: CandidateParcel) => void;
   onCompareSelected: (selected: CandidateParcel[]) => void;
@@ -53,7 +54,7 @@ export function PipelineView({
   parcels,
   onOpenDossier,
   onFocusOnMap,
-  onResetSamples,
+  onStart, onResetSamples,
   onReScreenParcel,
   onCompareSelected,
   reScreeningId,
@@ -64,13 +65,14 @@ export function PipelineView({
 }: PipelineViewProps) {
   const [search, setSearch] = useState('');
   const [countyFilter, setCountyFilter] = useState('');
+  const [demos,showDemos]=useState(false);
   const [statusFilter, setStatusFilter] = useState('');
   const [minScore, setMinScore] = useState(0);
   const [sortKey, setSortKey] = useState<SortKey>('compositeScore');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
-  const [exportMode, setExportMode] = useState<ExportSovereigntyMode>('internal_exact');
+  const [exportMode, setExportMode] = useState<ExportSovereigntyMode>('external_redacted');
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -88,10 +90,13 @@ export function PipelineView({
     );
   };
 
+  const candidates=parcels.filter(p=>!p.isSamplePoc);
+  const queue=candidates.filter(p=>p.nextAction||p.followUpDate).sort((a,b)=>(a.followUpDate||'9999').localeCompare(b.followUpDate||'9999'));
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return parcels
       .filter((p) => {
+        if(p.isSamplePoc!==demos)return false;
         if (countyFilter && p.county.toLowerCase() !== countyFilter.toLowerCase()) return false;
         if (statusFilter && p.status !== statusFilter) return false;
         if (p.compositeScore < minScore) return false;
@@ -107,17 +112,16 @@ export function PipelineView({
         const cmp = typeof av === 'string' && typeof bv === 'string' ? av.localeCompare(bv) : Number(av) - Number(bv);
         return sortDir === 'asc' ? cmp : -cmp;
       });
-  }, [parcels, search, countyFilter, statusFilter, minScore, sortKey, sortDir]);
+  }, [parcels, demos, search, countyFilter, statusFilter, minScore, sortKey, sortDir]);
 
-  const selectedParcels = parcels.filter((p) => selectedIds.includes(p.id));
+  const selectedParcels = filtered.filter((p) => selectedIds.includes(p.id));
   const totalAcres = filtered.reduce((sum, p) => sum + p.acreage, 0);
-  const avgScore = filtered.length > 0 ? Math.round(filtered.reduce((sum, p) => sum + p.compositeScore, 0) / filtered.length) : 0;
-  const highPriority = filtered.filter((p) => p.compositeScore >= 75).length;
-  const estCapital = filtered.reduce((sum, p) => {
-    if (p.askingPriceTotal && p.askingPriceTotal > 0) return sum + p.askingPriceTotal;
-    return sum + p.acreage * (p.estimatedPricePerAcre ?? 3400);
-  }, 0);
-  const unscreenedCount = parcels.filter((p) => !p.screening).length;
+  const scored=filtered.filter(p=>p.screening||p.isSamplePoc);
+  const avgScore=scored.length?Math.round(scored.reduce((sum,p)=>sum+p.compositeScore,0)/scored.length):null;
+  const highPriority=scored.filter(p=>p.compositeScore>=75&&p.screening?.landCover?.nlcdCode!==11).length;
+  const priced=filtered.filter(p=>p.askingPriceTotal!=null||(p.estimatedPricePerAcre!=null&&p.acreage>0));
+  const estCapital=priced.reduce((sum,p)=>sum+(p.askingPriceTotal??(p.acreage*p.estimatedPricePerAcre!)),0);
+  const unscreenedCount=candidates.filter(p=>!p.screening).length;
   const suffix = exportMode === 'external_redacted' ? '-redacted' : '';
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -131,7 +135,7 @@ export function PipelineView({
         setImportFeedback(`No valid Oklahoma tracts found in "${file.name}".`);
         return;
       }
-      onImportParcels(parsed);
+      await onImportParcels(parsed);showDemos(false);
       setImportFeedback(`Imported ${parsed.length} tract(s) from "${file.name}".`);
     } catch (err) {
       setImportFeedback(`Import failed: ${err instanceof Error ? err.message : 'invalid file'}`);
@@ -142,9 +146,9 @@ export function PipelineView({
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h2>Tribal Land Reclamation Pipeline</h2>
+          <h2>My tracts</h2>
           <p className="page-lead">
-            Track candidate tracts across the 25 CFR Part 151 Fee-to-Trust lifecycle, switch between Table and Kanban stages, import GeoJSON/KML/GPX/CSV batches, or export sovereignty-redacted Field Walkover Kits.
+            Compare up to four tracts, plan a field visit or export a kit. Review source gaps before ranking. Keep exact exports internal.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -183,7 +187,7 @@ export function PipelineView({
             <span>Import</span>
           </button>
 
-          {unscreenedCount > 0 && (
+          {!demos&&unscreenedCount > 0 && (
             <button type="button" className="btn btn-sm btn-earth" disabled={batchScreening} onClick={onBatchScreenUnscreened}>
               <RefreshCw size={14} aria-hidden="true" />
               <span>{batchScreening ? 'Screening…' : `Screen Unscreened (${unscreenedCount})`}</span>
@@ -240,9 +244,9 @@ export function PipelineView({
             <Download size={14} aria-hidden="true" />
             <span>CSV</span>
           </button>
-          <button type="button" className="btn btn-sm" onClick={onResetSamples} title="Restore 4 Choctaw Nation sample tracts">
+          <button type="button" className="btn btn-sm" onClick={()=>{onResetSamples();showDemos(true);setSelectedIds([])}} title="Restore 4 Choctaw Nation sample tracts">
             <RotateCcw size={14} aria-hidden="true" />
-            <span>Reset</span>
+            <span>Add demos</span>
           </button>
         </div>
       </div>
@@ -254,6 +258,12 @@ export function PipelineView({
         </div>
       )}
 
+      <div className="task-bar"><button className="btn btn-primary" onClick={onStart}>+ Screen a site</button>
+        <div className="series-nav"><button aria-pressed={!demos} onClick={()=>{showDemos(false);setSelectedIds([])}}>My tracts ({candidates.length})</button>
+          <button aria-pressed={demos} onClick={()=>{showDemos(true);setSelectedIds([])}}>Demos ({parcels.length-candidates.length})</button></div>
+        {demos&&<b className="unknown">Illustrative data only. Excluded from your tract totals.</b>}
+      </div>
+      {!demos&&queue.length>0&&<div className="regional-box followups"><h3>Follow-up list</h3>{queue.map(p=><button className="record" key={p.id} onClick={()=>onOpenDossier(p)}><span>{p.nextAction||'Review tract'}<small>{p.name}</small></span><b>{p.followUpDate||'No due date'}</b></button>)}</div>}
       <div className="kpi-strip">
         <div className="kpi-card">
           <div className="kpi-label">Candidate Tracts</div>
@@ -261,19 +271,19 @@ export function PipelineView({
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Total Tracked Acreage</div>
-          <div className="kpi-value">{totalAcres.toFixed(1)} ac</div>
+          <div className="kpi-value">{filtered.some(p=>p.acreage>0)?totalAcres.toFixed(1)+' ac':'—'}</div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Avg Priority Score</div>
-          <div className="kpi-value">{avgScore}/100</div>
+          <div className="kpi-value">{avgScore===null?'—':avgScore+'/100'}</div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">High Priority (≥75)</div>
           <div className="kpi-value">{highPriority}</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Est. Reclamation Capital</div>
-          <div className="kpi-value">{formatUsdCompact(estCapital)}</div>
+          <div className="kpi-label">Priced tracts ({priced.length}/{filtered.length})</div>
+          <div className="kpi-value">{priced.length?formatUsdCompact(estCapital):'—'}</div>
         </div>
       </div>
 
@@ -323,7 +333,7 @@ export function PipelineView({
                     <article key={p.id} className="kanban-card">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
                         <strong style={{ fontSize: 12.5, lineHeight: 1.25 }}>{p.name}</strong>
-                        <span className="mono badge badge-forest">{p.compositeScore}</span>
+                        <span className="mono badge badge-forest">{p.isSamplePoc||p.screening?p.compositeScore:'—'}</span>
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>
                         {p.county} · {p.acreage > 0 ? `${p.acreage.toFixed(1)} ac` : 'Point'}
@@ -388,7 +398,7 @@ export function PipelineView({
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={10} style={{ textAlign: 'center', padding: 28, color: 'var(--ink-muted)' }}>
-                    No candidate parcels match the current filters.
+                    {demos?'Use Add demos to load the examples or adjust your filters.':!candidates.length?'Screen a point or draw a boundary on the map, then choose Save tract. You can also import a file here.':'No tracts match these filters.'}
                   </td>
                 </tr>
               ) : (
@@ -411,7 +421,7 @@ export function PipelineView({
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                           <span>{p.name}</span>
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                            {p.isSamplePoc && <span className="badge badge-gold">Sample PoC</span>}
+                            {p.isSamplePoc && <span className="badge badge-gold">Demo</span>}
                             {p.historicDistrict && p.historicDistrict !== 'Outside Choctaw Districts' && (
                               <span className="badge badge-neutral">{p.historicDistrict}</span>
                             )}
@@ -432,15 +442,15 @@ export function PipelineView({
                           {p.status}
                         </span>
                       </td>
-                      <td data-label="Score" className="mono" style={{ fontWeight: 700, color: 'var(--accent-forest)' }}>{p.compositeScore}</td>
-                      <td data-label="RC" className="mono">{p.rivercaneScore}</td>
-                      <td data-label="CS" className="mono">{p.culturalScore}</td>
+                      <td data-label="Score" className="mono" style={{ fontWeight: 700, color: 'var(--accent-forest)' }}>{p.isSamplePoc||p.screening?p.compositeScore:'—'}</td>
+                      <td data-label="RC" className="mono">{p.isSamplePoc||p.screening?p.rivercaneScore:'—'}</td>
+                      <td data-label="CS" className="mono">{p.isSamplePoc||p.screening?p.culturalScore:'—'}</td>
                       <td data-label="Checklist" className="mono">{done}/{p.checklist.length}</td>
                       <td data-label="Actions" style={{ whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
                           <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpenDossier(p)}>
                             <Eye size={13} aria-hidden="true" />
-                            <span>Dossier</span>
+                            <span>Open</span>
                           </button>
                           <button type="button" className="btn btn-sm" onClick={() => onFocusOnMap(p)} aria-label={`View ${p.name} on map`}>
                             <MapPin size={13} aria-hidden="true" />
@@ -451,7 +461,7 @@ export function PipelineView({
                             disabled={reScreeningId === p.id}
                             onClick={() => onReScreenParcel(p)}
                             aria-label={`Re-screen ${p.name} live`}
-                            title="Re-screen live against 15 public APIs"
+                            title="Re-screen live against public sources"
                           >
                             <RefreshCw size={13} aria-hidden="true" />
                           </button>

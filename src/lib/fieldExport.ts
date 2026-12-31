@@ -30,9 +30,13 @@ export function applyExportSovereignty(
   return parcels
     .filter((p) => p.sensitivityTier !== 'thpo_restricted')
     .map((p) => {
-      if (!isSensitiveForExternalExport(p)) return p;
+      if (!isSensitiveForExternalExport(p)) return {...p,notes:'',choctawPlaceContext:'',screening:null,checklist:[]};
       return {
         ...p,
+        name: 'Generalized tract',
+        plssDescription: '',
+        screening:null,
+        checklist:[],
         centroid: {
           lat: Number(p.centroid.lat.toFixed(2)),
           lon: Number(p.centroid.lon.toFixed(2)),

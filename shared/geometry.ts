@@ -180,10 +180,13 @@ export function distancePointToPolylineM(pt: Coordinates, path: number[][]): num
     if (i < path.length - 1) {
       const next = path[i + 1];
       if (next && next.length >= 2) {
-        // Also test segment midpoint for sparse river polylines
-        const mid = { lon: (v[0] + next[0]) / 2, lat: (v[1] + next[1]) / 2 };
-        const dm = haversineDistanceM(pt, mid);
-        if (dm < minDist) minDist = dm;
+        // Orthogonal projection onto short segments in a local equirectangular plane.
+        const scale = Math.cos(pt.lat * Math.PI / 180);
+        const x = (next[0] - v[0]) * scale, y = next[1] - v[1];
+        const length2 = x*x + y*y;
+        if (length2 === 0) continue;
+        const t = Math.max(0, Math.min(1, ((pt.lon - v[0])*scale*x + (pt.lat-v[1])*y)/length2));
+        minDist = Math.min(minDist, haversineDistanceM(pt, {lon:v[0]+t*(next[0]-v[0]),lat:v[1]+t*y}));
       }
     }
   }

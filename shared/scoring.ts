@@ -397,12 +397,12 @@ export function scoreAcquisitionFeasibility(
   const resPts = boundary.inChoctawReservation ? 25 : 10;
   factors.push({
     id: 'feas-reservation',
-    label: 'Reservation Boundary Priority',
+    label: 'Choctaw statistical area',
     points: resPts,
     maxPoints: 25,
     rationale: boundary.inChoctawReservation
-      ? `Inside ${boundary.tribalAreaName ?? 'Choctaw Nation Reservation'} — streamlined 2024 on-reservation Fee-to-Trust criteria (25 CFR §151.10).`
-      : 'Outside Choctaw Nation Reservation boundary — off-reservation Fee-to-Trust requires heightened nexus review (25 CFR §151.11).',
+      ? 'Inside the Census Choctaw statistical area. Confirm jurisdiction and title separately.'
+      : boundary.countyFips ? 'Outside the Census statistical area. Verify Tribal land status independently.' : 'Boundary unverified.',
   });
 
   // 2. Grant-Match Leverage via Floodplain/Wetland/303(d)/Critical Habitat (max 25)
@@ -414,7 +414,7 @@ export function scoreAcquisitionFeasibility(
   let grantPts = isRiparian ? 21 : 12;
   let grantNote = isRiparian
     ? 'Strong eligibility for NRCS WRE, EQIP riparian buffers, EPA 319, and USACE Rivercane Alliance funding.'
-    : 'Eligible for USFWS Tribal Wildlife Grants & BIA acquisition pathways; lower wetland easement payout.';
+    : 'Review wildlife restoration and trust acquisition options separately. Eligibility has not been established.';
   if (impairedWaters?.hasImpairedWaterWithin5km) {
     grantPts = Math.min(25, grantPts + 3);
     grantNote += ' Adjacent EPA 303(d) impaired waterway unlocks higher water-quality grant priority.';
@@ -454,7 +454,7 @@ export function scoreAcquisitionFeasibility(
       sizePts = Math.max(0, sizePts - 4);
       sizeRationale += ` Access caution: nearest mapped public road is ${roadAccess.nearestRoadDistanceM !== null ? `${roadAccess.nearestRoadDistanceM} m` : '>1.5 km'} away — confirm legal ingress/egress easement.`;
     } else if (roadAccess.accessClass === 'Direct Frontage') {
-      sizeRationale += ` Direct public road access (${roadAccess.nearestRoadDistanceM ?? 0} m).`;
+      sizeRationale += ` Mapped road nearby, access unverified (${roadAccess.nearestRoadDistanceM ?? 0} m).`;
     }
   }
   factors.push({
@@ -481,9 +481,12 @@ export function scoreAcquisitionFeasibility(
 
   // 5. Phase I ESA / OCC Oil & Gas + EPA FRS Liability (max 15)
   let esaPts = 15;
-  let esaRationale = 'No OCC oil/gas wells detected within ~1 km — clean Phase I ESA surface screen.';
+  let esaRationale = 'No well records returned by the screening query. Verify environmental history separately.';
   if (environmentalRisk) {
-    if (environmentalRisk.riskLevel === 'High') {
+    if (environmentalRisk.riskLevel === 'Unknown') {
+      esaPts = 0;
+      esaRationale = 'OCC evidence incomplete or well status unclassified. Points withheld pending review.';
+    } else if (environmentalRisk.riskLevel === 'High') {
       esaPts = 3;
       esaRationale = `HIGH RISK: ${environmentalRisk.orphanWells} orphan and ${environmentalRisk.inactiveWells} inactive well(s) within ~1 km — potential cleanup liability.`;
     } else if (environmentalRisk.riskLevel === 'Moderate') {
@@ -502,7 +505,7 @@ export function scoreAcquisitionFeasibility(
   }
   factors.push({
     id: 'feas-esa',
-    label: 'OCC, EPA FRS & Phase I ESA Clearness',
+    label: 'Well and facility screening',
     points: esaPts,
     maxPoints: 15,
     rationale: esaRationale,
@@ -728,7 +731,7 @@ export function buildDueDiligenceFlags(
     );
   }
   if (femaFlood?.isSpecialFloodHazardArea) {
-    flags.push(`FEMA NFHL Special Flood Hazard Area (${femaFlood.zone}) — structural development restricted; strong conservation easement pricing leverage.`);
+    flags.push(`FEMA NFHL Special Flood Hazard Area (${femaFlood.zone}) — check local requirements before planning work.`);
   }
   if (impairedWaters?.hasImpairedWaterWithin5km) {
     flags.push(`EPA 303(d) impaired waterbody within 5 km — rivercane riparian buffer restoration strengthens EPA 319 grant competitiveness.`);
@@ -737,7 +740,7 @@ export function buildDueDiligenceFlags(
     flags.push(`Corridor consolidation opportunity: borders ${protectedCorridor.nearestUnitName} (${protectedCorridor.nearestManager ?? 'public/protected land'}).`);
   }
   if (!boundary.inChoctawReservation) {
-    flags.push('Outside Choctaw Nation 10.5-county boundary — off-reservation 25 CFR §151.11 rules apply.');
+    flags.push('Choctaw OTSA match unconfirmed. Verify land status with Tribal realty staff.');
   }
   if (culturalScore >= 65) {
     flags.push('High predictive terrace sensitivity — request confidential Choctaw Nation THPO & OAS site file check before ground disturbance.');
@@ -783,34 +786,26 @@ export function buildAcquisitionPlaybook(
 
   if (rivercaneScore >= 68 && (femaFlood.isSpecialFloodHazardArea || impairedWaters.hasImpairedWaterWithin5km || criticalHabitat?.hasCriticalHabitatWithin5km)) {
     return {
-      primaryStrategy: 'NRCS WRE Easement + Fee-to-Trust Reclamation Stack',
-      summary: 'Strong riparian/rivercane habitat paired with floodplain, impaired-watershed, or critical-habitat status unlocks maximum USDA/EPA/USFWS cost-share leverage to reclaim more Chahta Yakni acres per Tribal dollar.',
-      recommendedSteps: [
-        'Snap the surveyed Dawes-era 40-ac aliquot or section boundary and inspect the 4-Panel Contact Sheet.',
-        'Model NRCS Wetland Reserve Easement (up to 75–100% FMV offset) + EPA 319 / USFWS TWG co-funding.',
-        'Run internal Choctaw Nation THPO review and file streamlined on-reservation 25 CFR §151.10 trust application.',
-      ],
+      primaryStrategy: 'Review NRCS WRE and riparian restoration options',
+      summary: 'Verify actual vegetation, seasonal flooding and restoration needs before choosing an easement or planting project.',
+      recommendedSteps: ['Compare archived imagery and check wetland boundaries.', 'Verify access, title and field permissions.', 'Ask program staff about current eligibility, match and overlapping costs.'],
       riskAlert: null,
     };
   }
 
   if (protectedCorridor.adjacentUnitsCount > 0 && boundary.inChoctawReservation) {
     return {
-      primaryStrategy: 'Corridor Consolidation & JSO 3403 Co-Stewardship',
-      summary: `Adjacent to ${protectedCorridor.nearestUnitName} (${protectedCorridor.nearestManager ?? 'Agency'}). Reclaiming this tract heals allotment checkerboard gaps and unlocks Joint Secretarial Order 3403 co-stewardship leverage.`,
-      recommendedSteps: [
-        'Verify physical ingress/egress & neighboring federal/state boundary lines on Google Hybrid + PLSS.',
-        'Open co-stewardship & Rivercane Restoration Alliance dialogue with neighboring land managers.',
-        'Complete 25 CFR §151.10 title/appraisal package for Tribal Council resolution.',
-      ],
-      riskAlert: null,
+      primaryStrategy: 'Check corridor connectivity',
+      summary: 'A protected unit is mapped nearby. Confirm a shared edge, management and barriers before proposing a connection.',
+      recommendedSteps: ['Compare parcel boundaries against protected unit maps.', 'Check current title, easements and access with Tribal realty staff.'],
+      riskAlert:null,
     };
   }
 
   if (culturalScore >= 72) {
     return {
-      primaryStrategy: 'THPO Heritage Protection Survey + Direct Fee-to-Trust',
-      summary: 'Flood-free alluvial terrace/bench landform shows high predictive ancestral/historic settlement potential. Prioritize confidential Choctaw THPO review before timbering or subdivision.',
+      primaryStrategy: 'Request internal cultural review',
+      summary: 'The landform model is a screening signal only. Keep sensitive information in approved internal systems.',
       recommendedSteps: [
         'Check 1895–1899 BLM GLO Dawes-era survey plats & cabin/cemetery notes via the pre-filled Indian Meridian link.',
         'Request internal Choctaw Nation THPO & OAS restricted database screening (strictly confidential).',
@@ -821,10 +816,8 @@ export function buildAcquisitionPlaybook(
   }
 
   return {
-    primaryStrategy: 'Direct Fee-to-Trust Reclamation (Checkerboard Consolidation)',
-    summary: boundary.inChoctawReservation
-      ? 'Clean preliminary environmental screen inside the Choctaw Nation Reservation. Proceed with willing-seller outreach, title/mineral review, and streamlined 2024 on-reservation Fee-to-Trust steps.'
-      : 'Located outside the 10.5-county Reservation boundary. Confirm strategic Tribal nexus (25 CFR §151.11) or evaluate fee-simple cultural stewardship.',
+    primaryStrategy: 'Start title and access review',
+    summary: 'Confirm land status, rights and restrictions with Tribal realty staff. Check current BIA guidance if considering a trust application.',
     recommendedSteps: [
       'Confirm ownership, tax status, and mineral severance via the linked county assessor portal.',
       'Download the offline GPX/KML Field Walkover Kit for rural ground-truthing.',
@@ -851,7 +844,7 @@ export function computeGrantStackEstimate(params: {
 }): GrantStackEstimate {
   const acres = Math.max(0, params.acreage);
   const grossCost =
-    params.askingPriceTotal && params.askingPriceTotal > 0
+    params.askingPriceTotal != null && params.askingPriceTotal >= 0
       ? Math.round(params.askingPriceTotal)
       : Math.round(acres * Math.max(0, params.pricePerAcre));
   const notes: string[] = [];

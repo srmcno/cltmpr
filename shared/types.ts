@@ -98,7 +98,12 @@ export interface SoilSummary {
   taxOrder: string | null;
   floodFrequency: string | null;
   waterTableDepthCm: number | null;
-  isAlluvialOrFloodplain: boolean;
+  farmland?:string|null;
+  hydrologicGroup?:string|null;
+  componentSlopePct?:string|null;
+  capability?:string|null;
+  soilLossTolerance?:string|null;
+  isAlluvialOrFloodplain:boolean;
 }
 
 export interface NearbyStream {
@@ -267,7 +272,7 @@ export interface OilGasLiabilitySummary {
   inactiveWells: number;
   orphanWells: number;
   pluggedWells: number;
-  riskLevel: 'Clear' | 'Low' | 'Moderate' | 'High';
+  riskLevel: 'Unknown' | 'Clear' | 'Low' | 'Moderate' | 'High';
   nearestWells: WellRecord[];
 }
 
@@ -295,6 +300,7 @@ export interface ProtectedCorridorSummary {
 }
 
 export interface ImpairedWaterUnit {
+  sourceId?:string;
   name: string;
   status: string;
   isImpaired: boolean;
@@ -334,6 +340,8 @@ export interface LandCoverSummary {
   treeCanopyPct: number | null;
   isForestedOrWetland: boolean;
   restorationPosture:
+    | 'Check land cover'
+    | 'Open water'
     | 'Protect Intact Canopy'
     | 'Interplant / Understory Release'
     | 'Open-Land Reforestation & Cane Planting'
@@ -440,6 +448,7 @@ export interface ScreeningResult {
   roadAccess?: RoadAccessSummary;
   epaFacilities?: EpaFacilitySummary;
   criticalHabitat?: CriticalHabitatSummary;
+  watershed?: {name: string; huc12: string; downstream: string | null};
   dataSources: DataSourceStatus[];
   rivercaneBreakdown: ScoreBreakdown;
   culturalBreakdown: ScoreBreakdown;
@@ -511,6 +520,9 @@ export interface CandidateParcel {
   rivercaneScore: number;
   culturalScore: number;
   feasibilityScore: number;
+  nextAction?: string;
+  followUpDate?: string;
+  fieldChecks?: string[];
   estimatedPricePerAcre?: number;
   askingPriceTotal?: number;
   screening: ScreeningResult | ParcelScreeningResult | null;

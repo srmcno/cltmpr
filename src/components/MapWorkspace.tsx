@@ -23,6 +23,9 @@ import {
 } from '@/lib/leafletArcGis.ts';
 import { GoogleMapEngine, type GoogleMapTypeId } from './GoogleMapEngine.tsx';
 import L from 'leaflet';
+import type { Region } from '@shared/region.ts';
+import { layers, type LayerId } from '../lib/region.ts';
+const textNode=(text:string)=>{const el=document.createElement('span');el.textContent=text;return el};
 import {
   Check,
   ChevronDown,
@@ -77,6 +80,9 @@ export interface OverlayState {
 
 interface MapWorkspaceProps {
   boundaryGeoJson: GeoJsonFeatureCollection | null;
+  region?:Region;
+  activeLayers:LayerId[];
+  setActiveLayers:(ids:LayerId[])=>void;
   parcels: CandidateParcel[];
   screeningResult: ScreeningResult | ParcelScreeningResult | null;
   gbifSpecies: string;
@@ -113,6 +119,7 @@ const DEFAULT_OVERLAYS: OverlayState = {
 const GOOGLE_MAPS_API_KEY = ((import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '').trim();
 
 export function MapWorkspace({
+  region,activeLayers,setActiveLayers,
   boundaryGeoJson,
   parcels,
   screeningResult,
@@ -289,7 +296,10 @@ export function MapWorkspace({
     });
 
     mapRef.current = map;
+    const resize=new ResizeObserver(()=>map.invalidateSize({pan:false}));
+    resize.observe(mapElRef.current);
     return () => {
+      resize.disconnect();
       map.remove();
       mapRef.current = null;
       basemapLayerRef.current = null;
@@ -574,6 +584,28 @@ export function MapWorkspace({
     }
   }, [boundaryGeoJson, overlays.boundary, overlays.historicDistricts, engine]);
 
+  useEffect(()=>{
+    const map=mapRef.current;
+    if(!map || engine!=='leaflet'||!region)return;
+    const group=L.layerGroup().addTo(map);
+    for(const id of activeLayers){
+      const color=layers[id][1];
+      if(id==='mines'||id==='habitat'){
+        for(const item of region[id]){
+          const tip='areaId' in item?item.name+' · '+item.areaId:'Critical habitat · '+item.name;
+          L.geoJSON(item.geometry as GeoJSON.GeoJsonObject,{style:{color,fillColor:color,fillOpacity:0.28,weight:2},interactive:mode==='point'})
+            .bindTooltip(textNode(tip),{sticky:true}).addTo(group);
+        }
+      }else for(const item of region[id]){
+        const label=item.name+' · '+item.id;
+        const marker=L.circleMarker([item.lat,item.lon],{radius:5.5,fillOpacity:.98,fillColor:color,color:'#fff',weight:1.6,interactive:mode==='point',bubblingMouseEvents:false})
+          .bindTooltip(textNode(label)).addTo(group);
+        marker.on('click',()=>{if(mode==='point'){map.flyTo([item.lat,item.lon],Math.max(12,map.getZoom()));onPointSelected(item.lat,item.lon)}});
+      }
+    }
+    return ()=>{map.removeLayer(group)};
+  },[region,activeLayers,mode,engine,onPointSelected]);
+
   // Saved Candidate Parcels Layer
   useEffect(() => {
     const grp = parcelGroupRef.current;
@@ -587,9 +619,7 @@ export function MapWorkspace({
         const poly = L.geoJSON(p.boundary as GeoJSON.GeoJsonObject, {
           style: { color, weight: 2.4, fillColor: color, fillOpacity: 0.24 },
         });
-        poly.bindPopup(
-          `<strong>${p.name}</strong><br/>${p.county} County · ${p.acreage.toFixed(1)} ac<br/>Score: <b>${p.compositeScore}/100</b> (${p.status})`,
-        );
+        poly.bindTooltip(textNode(p.name));
         poly.on('click', (e) => {
           L.DomEvent.stopPropagation(e);
           onOpenParcelDossier(p);
@@ -597,9 +627,9 @@ export function MapWorkspace({
         poly.addTo(grp);
       }
       const marker = L.marker([p.centroid.lat, p.centroid.lon], {
-        icon: createSvgMarkerIcon(color, String(p.compositeScore), 28),
+        icon: createSvgMarkerIcon(color, p.screening?String(p.compositeScore):'–', 28),
       });
-      marker.bindTooltip(`${p.name} (${p.compositeScore}/100)`);
+      marker.bindTooltip(textNode(p.name+(p.screening?' · '+p.compositeScore+'/100':' · Awaiting screening')));
       marker.on('click', (e) => {
         L.DomEvent.stopPropagation(e);
         onOpenParcelDossier(p);
@@ -644,10 +674,7 @@ export function MapWorkspace({
         weight: 1.5,
         fillOpacity: 0.9,
       })
-        .bindPopup(
-          `<strong>${r.commonName ?? r.scientificName}</strong><br/><em>${r.scientificName}</em><br/>` +
-            `${r.locality ?? r.county ?? 'SE Oklahoma'}<br/>Date: ${r.eventDate ? r.eventDate.slice(0, 10) : 'Unknown'}`,
-        )
+        .bindPopup(textNode([r.commonName??r.scientificName,r.scientificName,r.locality??r.county??'SE Oklahoma',r.eventDate?.slice(0,10)].filter(Boolean).join(' · ')))
         .addTo(grp);
     }
   }, [gbifRecords, gbifSpecies, overlays.gbif, engine]);
@@ -692,7 +719,7 @@ export function MapWorkspace({
     setMapZoom(focusTarget.zoom);
     setCameraNonce((n) => n + 1);
     if (mapRef.current) {
-      mapRef.current.flyTo([focusTarget.lat, focusTarget.lon], focusTarget.zoom, { duration: 0.7 });
+      mapRef.current.stop().setView([focusTarget.lat,focusTarget.lon],focusTarget.zoom,{animate:false});
     }
     if (focusTarget.preset) {
       applyPreset(focusTarget.preset);
@@ -733,7 +760,9 @@ export function MapWorkspace({
       return;
     }
 
-    const ql = q.toLowerCase();
+    const ql=q.toLowerCase().replace(/ county$/,'');
+    const match=CHOCTAW_COUNTIES.find(c=>[c.name,c.seat].some(n=>n.toLowerCase().replaceAll(' ','')===ql.replaceAll(' ','')));
+    if(match){viewportRef.current={...match.center,zoom:10};setMapCenter(match.center);setMapZoom(10);setCameraNonce(n=>n+1);mapRef.current?.flyTo([match.center.lat,match.center.lon],10);onAnnounce('Viewing '+match.name+' County. Pick a point to screen.');return}
     const lm = LANDMARK_PRESETS.find((l) => l.name.toLowerCase().includes(ql) || l.region.toLowerCase().includes(ql));
     if (lm) {
       viewportRef.current = { lat: lm.center.lat, lon: lm.center.lon, zoom: lm.zoom };
@@ -781,7 +810,7 @@ export function MapWorkspace({
         }
         onPolygonCompleted(poly);
       } else {
-        onBatchImported(imported);
+        await onBatchImported(imported);
       }
     } catch {
       onAnnounce('Failed to parse uploaded file. Supported: .geojson, .json, .kml, .gpx, .csv.');
@@ -883,7 +912,7 @@ export function MapWorkspace({
             }}
           >
             <Crosshair size={13} aria-hidden="true" />
-            <span>Screen</span>
+            <span>Point</span>
           </button>
           <button
             type="button"
@@ -898,7 +927,7 @@ export function MapWorkspace({
             }}
           >
             <Grid2x2 size={13} aria-hidden="true" />
-            <span>Snap 40ac</span>
+            <span>40 ac</span>
           </button>
           <button
             type="button"
@@ -913,7 +942,7 @@ export function MapWorkspace({
             }}
           >
             <Grid2x2 size={13} aria-hidden="true" />
-            <span>640ac</span>
+            <span>640 ac</span>
           </button>
           <button
             type="button"
@@ -952,10 +981,11 @@ export function MapWorkspace({
             id="map-coord-search"
             className="map-search-input"
             type="search"
-            placeholder="lat, lon or county…"
+            placeholder="County, town or lat, lon"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
+          <button className="search-go" aria-label="Search map" type="submit">Go</button>
         </form>
 
         <label className="map-tool-group" style={{ cursor: 'pointer', padding: '4px 8px', fontSize: 12, fontWeight: 700 }} title="Import .geojson, .kml, .gpx, or .csv tracts">
@@ -972,7 +1002,7 @@ export function MapWorkspace({
           />
         </label>
 
-        <div className="map-tool-group" role="group" aria-label="Satellite engine">
+        {GOOGLE_MAPS_API_KEY&&<div className="map-tool-group" role="group" aria-label="Satellite engine">
           <button
             type="button"
             className="tool-btn"
@@ -1002,7 +1032,7 @@ export function MapWorkspace({
             <Layers size={13} aria-hidden="true" />
             <span>Esri</span>
           </button>
-        </div>
+        </div>}
       </div>
 
       {googleNotice && !GOOGLE_MAPS_API_KEY && (
@@ -1110,13 +1140,21 @@ export function MapWorkspace({
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Layers size={14} aria-hidden="true" />
-            <span>LiDAR, Spectral &amp; GIS Layers</span>
+            <span>Map layers</span>
+            {!dockOpen&&engine==='leaflet'&&activeLayers.slice(0,2).map(id=><span className="legend" key={id}><i style={{background:layers[id][1]}}/>{layers[id][0]}</span>)}
           </span>
           {dockOpen ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronUp size={15} aria-hidden="true" />}
         </button>
 
         {dockOpen && (
-          <div className="layer-dock-body" style={{ maxHeight: '42vh' }}>
+          <div className="layer-dock-body">
+            <div className="layer-section-label">Regional evidence · Esri</div>
+            {!region&&<p className="fine">Regional data pending or unavailable.</p>}
+            {(Object.keys(layers) as LayerId[]).map(id=><label key={id} className="regional-layer">
+              <input type="checkbox" checked={engine==='leaflet'&&activeLayers.includes(id)} onChange={e=>{setEngine('leaflet');setActiveLayers(e.target.checked?[...new Set([...activeLayers,id])]:activeLayers.filter(x=>x!==id))}}/>
+              <i style={{background:layers[id][1]}}/>{layers[id][0]}<small>{region?.[id].length??'—'} {id==='mines'?'polygons':'records'}</small>
+            </label>)}
+
             <div>
               <div className="layer-section-label">Reclamation Presets</div>
               <div className="preset-row">

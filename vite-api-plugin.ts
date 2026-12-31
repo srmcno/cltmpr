@@ -62,6 +62,7 @@ export function cltmprApiPlugin(): Plugin {
         const url = new URL(req.url, 'http://localhost');
 
         try {
+          if (url.pathname === '/api/region') return sendJson(res,503,{error:'Use the bundled regional snapshot in development.'});
           if (url.pathname === '/api/choctaw-boundary' && req.method === 'GET') {
             if (!boundaryCache || boundaryCache.expiresAt < Date.now()) {
               const data = await fetchChoctawBoundary();

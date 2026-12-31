@@ -757,7 +757,7 @@ export function classifyHistoricChoctawDistrict(
   return {
     district: 'Outside Choctaw Districts',
     capitalNote: 'Outside the historic 3-district Choctaw Nation Reservation footprint.',
-    allotmentEraNote: 'Off-reservation trust acquisition requires heightened nexus review under 25 CFR §151.11.',
+    allotmentEraNote: 'Verify jurisdiction and trust application requirements with Tribal realty staff.',
   };
 }
 
@@ -767,7 +767,7 @@ export const ACQUISITION_GRANT_PROGRAMS: GrantProgram[] = [
     name: 'BIA Fee-to-Trust (25 CFR Part 151)',
     agency: 'U.S. Bureau of Indian Affairs',
     focus: 'Core trust land acquisition pathway restoring Tribal sovereignty, jurisdiction, and tax-exempt stewardship.',
-    typicalMatchNote: 'Streamlined 2024 on-reservation rules apply across Choctaw Nation’s 10.5-county boundary.',
+    typicalMatchNote: 'Review current criteria with BIA and Tribal counsel. This is a land-status pathway, not a grant.',
     url: 'https://www.bia.gov/bia/ots/fee-to-trust',
     matchCriteria: { requiresInReservation: true, alwaysEligible: true },
   },
@@ -775,7 +775,7 @@ export const ACQUISITION_GRANT_PROGRAMS: GrantProgram[] = [
     id: 'nrcs-wre',
     name: 'NRCS Wetland Reserve Easements (WRE)',
     agency: 'USDA Natural Resources Conservation Service',
-    focus: 'Permanent or 30-year easements paying up to 75–100% of fair market value + restoration costs on floodplain/hydric soils.',
+    focus: 'Ask NRCS about easement and restoration options for eligible wetland projects.',
     typicalMatchNote: 'Highest payout when paired with hydric/frequently flooded bottomlands & NWI wetlands.',
     url: 'https://www.nrcs.usda.gov/programs-initiatives/acep-agricultural-conservation-easement-program',
     matchCriteria: { requiresWetlandOrRiparian: true, minAcres: 5 },

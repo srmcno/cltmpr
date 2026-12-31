@@ -1,7 +1,7 @@
 import { LOCAL_CONTEXT_LABELS } from '@shared/choctawData.ts';
 import { computeGrantStackEstimate } from '@shared/scoring.ts';
 import { attachDialogLightDismiss } from '@/lib/dialogFallback.ts';
-import { exportParcelsToGpx, exportParcelsToKml } from '@/lib/fieldExport.ts';
+import { isSensitiveForExternalExport, exportParcelsToGpx, exportParcelsToKml } from '@/lib/fieldExport.ts';
 import type { AcquisitionStatus, CandidateParcel, ExportSovereigntyMode, LocalContextLabelId, SensitivityTier } from '@shared/types.ts';
 import { DollarSign, Download, ExternalLink, MapPin, Printer, RefreshCw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -42,7 +42,7 @@ function mercatorBbox(lat: number, lon: number, radiusM: number): string {
 interface ParcelDossierDialogProps {
   parcel: CandidateParcel | null;
   onClose: () => void;
-  onSave: (parcel: CandidateParcel) => void;
+  onSave: (parcel: CandidateParcel) => Promise<void>;
   onDelete: (id: string) => void;
   onFocusOnMap: (parcel: CandidateParcel) => void;
   onReScreen: (parcel: CandidateParcel) => void;
@@ -59,9 +59,11 @@ export function ParcelDossierDialog({
   reScreening,
 }: ParcelDossierDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [saveError,setSaveError]=useState('');
   const [draft, setDraft] = useState<CandidateParcel | null>(null);
 
   useEffect(() => {
+    setSaveError('');
     setDraft(
       parcel
         ? {
@@ -114,10 +116,11 @@ export function ParcelDossierDialog({
 
   const completedCount = draft ? draft.checklist.filter((c) => c.completed).length : 0;
 
+  const priced=draft&&(draft.askingPriceTotal!=null||(draft.acreage>0&&draft.estimatedPricePerAcre!=null));
   const grantEstimate = draft
     ? computeGrantStackEstimate({
         acreage: draft.acreage,
-        pricePerAcre: draft.estimatedPricePerAcre ?? 3400,
+        pricePerAcre: draft.estimatedPricePerAcre ?? 0,
         askingPriceTotal: draft.askingPriceTotal,
         rivercaneScore: draft.rivercaneScore,
         culturalScore: draft.culturalScore,
@@ -131,15 +134,15 @@ export function ParcelDossierDialog({
     : null;
 
   const exportMode: ExportSovereigntyMode =
-    draft && (draft.sensitivityTier === 'thpo_restricted' || (draft.localContextLabels ?? []).includes('tk-cs'))
+    draft && isSensitiveForExternalExport(draft)
       ? 'external_redacted'
       : 'internal_exact';
 
   const shouldGeneralizePrintCoords = Boolean(
-    draft && (draft.sensitivityTier === 'thpo_restricted' || (draft.localContextLabels ?? []).includes('tk-cs')),
+    draft && isSensitiveForExternalExport(draft),
   );
 
-  const printPanels = draft
+  const printPanels = draft && !shouldGeneralizePrintCoords
     ? (() => {
         const bbox = mercatorBbox(draft.centroid.lat, draft.centroid.lon, 600);
         const common = `bbox=${encodeURIComponent(bbox)}&bboxSR=3857&imageSR=3857&size=480,300&format=jpg&f=image`;
@@ -178,7 +181,7 @@ export function ParcelDossierDialog({
                   <span className="badge badge-earth">{draft.historicDistrict} District</span>
                 )}
                 <span className="badge badge-river">{draft.acreage > 0 ? `${draft.acreage.toFixed(1)} acres` : 'Point Candidate'}</span>
-                {draft.isSamplePoc && <span className="badge badge-gold">Sample PoC Tract</span>}
+                {draft.isSamplePoc && <span className="badge badge-gold">Demo tract</span>}
                 <span className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{draft.plssDescription}</span>
               </div>
             </div>
@@ -223,9 +226,9 @@ export function ParcelDossierDialog({
               <div className="form-field">
                 <label htmlFor="dossier-tier">Data Sovereignty Tier</label>
                 <select id="dossier-tier" value={draft.sensitivityTier} onChange={(e) => setDraft({ ...draft, sensitivityTier: e.target.value as SensitivityTier })}>
-                  <option value="public_poc">public_poc (Open PoC Data)</option>
-                  <option value="internal_acquisition">internal_acquisition (Land Office / Analyst)</option>
-                  <option value="thpo_restricted">thpo_restricted (THPO / Admin Only in Supabase)</option>
+                  <option value="public_poc">Public screening</option>
+                  <option value="internal_acquisition">Internal • generalize external location</option>
+                  <option value="thpo_restricted">Restricted • exclude from external exports</option>
                 </select>
               </div>
               <div className="form-field">
@@ -234,15 +237,27 @@ export function ParcelDossierDialog({
               </div>
             </div>
 
+            <section className="regional-box">
+              <h3>Field plan</h3>
+              <div className="field-plan">
+                <label>Next action<input placeholder="e.g. Verify access with realty staff" value={draft.nextAction??''} onChange={e=>setDraft({...draft,nextAction:e.target.value})}/></label>
+                <label>Follow up by<input type="date" value={draft.followUpDate??''} onChange={e=>setDraft({...draft,followUpDate:e.target.value})}/></label>
+              </div>
+              <div className="field-checks">
+                {['Access confirmed','Boundary reviewed','Drainage checked','Vegetation recorded','Disturbance documented','Follow-up logged'].map(label=><label key={label}>
+                <input type="checkbox" checked={draft.fieldChecks?.includes(label)??false} onChange={e=>{const old=draft.fieldChecks??[];setDraft({...draft,fieldChecks:e.target.checked?[...old,label]:old.filter(k=>k!==label)})}}/>{label}</label>)}
+              </div>
+              <p>Record only non-sensitive observations. Save changes to update the follow-up list in Tracts.</p>
+            </section>
             {/* Reclamation Capital & Federal Grant-Stack Estimator */}
             {grantEstimate && (
               <section className="panel-box" aria-label="Reclamation Capital and Federal Grant-Stack Estimator">
                 <div className="panel-box-title">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <DollarSign size={14} aria-hidden="true" style={{ color: 'var(--accent-forest)' }} />
-                    <span>Reclamation Capital &amp; Federal Grant-Stack Estimator</span>
+                    <span>Cost scenario · unconfirmed funding</span>
                   </span>
-                  <span className="badge badge-ok">{grantEstimate.leverageMultiplier.toFixed(2)}× Leverage</span>
+                  <span className="badge badge-neutral">{priced?'Illustration only':'Enter a price'}</span>
                 </div>
                 <div className="form-grid" style={{ marginBottom: 10 }}>
                   <div className="form-field">
@@ -252,8 +267,8 @@ export function ParcelDossierDialog({
                       type="number"
                       min={0}
                       step={50}
-                      value={draft.estimatedPricePerAcre ?? 3400}
-                      onChange={(e) => setDraft({ ...draft, estimatedPricePerAcre: Math.max(0, Number(e.target.value) || 0) })}
+                      placeholder="Unknown" value={draft.estimatedPricePerAcre ?? ''}
+                      onChange={(e) => setDraft({ ...draft, estimatedPricePerAcre:e.target.value===''?undefined:Math.max(0,Number(e.target.value)) })}
                     />
                   </div>
                   <div className="form-field">
@@ -272,6 +287,7 @@ export function ParcelDossierDialog({
                     />
                   </div>
                 </div>
+                {priced&&<><p className="fine">Illustrative assumptions only. No award, appraisal, program eligibility or combined funding has been verified.</p>
                 <div className="telemetry-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))' }}>
                   <div className="telemetry-cell">
                     <div className="telemetry-key">Gross Acquisition Cost</div>
@@ -300,7 +316,7 @@ export function ParcelDossierDialog({
                   {grantEstimate.notes.map((n, i) => (
                     <li key={i}>{n}</li>
                   ))}
-                </ul>
+                </ul></>}
               </section>
             )}
 
@@ -332,7 +348,7 @@ export function ParcelDossierDialog({
                 <input
                   id="dossier-place-context"
                   type="text"
-                  placeholder="Historic community name, watershed note, or family allotment context…"
+                  placeholder="Public watershed or land-use reference only"
                   value={draft.choctawPlaceContext ?? ''}
                   onChange={(e) => setDraft({ ...draft, choctawPlaceContext: e.target.value })}
                 />
@@ -366,9 +382,9 @@ export function ParcelDossierDialog({
 
             {draft.screening && (
               <section className="panel-box">
-                <div className="panel-box-title"><span>Live 15-API Telemetry &amp; Archival Links</span></div>
+                <div className="panel-box-title"><span>Saved findings &amp; archival links</span></div>
                 <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginBottom: 8 }}>
-                  Soil: <strong>{draft.screening.soil.muname ?? 'Unavailable'}</strong> · Land Cover: <strong>{draft.screening.landCover?.nlcdClass ?? 'N/A'}</strong> ({draft.screening.landCover?.treeCanopyPct ?? '—'}% canopy) · Road: <strong>{draft.screening.roadAccess?.accessClass ?? 'N/A'}</strong> · OCC Wells: <strong>{draft.screening.environmentalRisk?.riskLevel ?? 'N/A'}</strong> · FEMA: <strong>{draft.screening.femaFlood?.zone ?? 'N/A'}</strong>
+                  Soil: <strong>{draft.screening.soil.muname ?? 'Unavailable'}</strong> · Land Cover: <strong>{draft.screening.landCover?.nlcdClass ?? 'N/A'}</strong> ({draft.screening.landCover?.treeCanopyPct ?? '—'}% canopy) · Road: <strong>{draft.screening.roadAccess?.accessClass ?? 'N/A'}</strong> · OCC Wells: <strong>{draft.screening.environmentalRisk?.riskLevel ?? 'N/A'}</strong> · FEMA: <strong>{draft.screening.dataSources.find(x=>x.id==='fema-nfhl')?.status==='ok'?draft.screening.femaFlood.zone:'Unverified'}</strong>
                 </div>
                 <div className="links-grid">
                   <a className="link-tile" href={draft.screening.researchLinks.blmGloPlats} target="_blank" rel="noreferrer">
@@ -382,12 +398,14 @@ export function ParcelDossierDialog({
             )}
           </div>
 
+          {saveError&&<div className="coverage limited" role="alert">{saveError}</div>}
           <div className="dialog-footer">
             <button
               type="button"
               className="btn btn-sm"
               style={{ marginRight: 'auto', color: 'var(--status-err)', borderColor: '#e2b5b5' }}
               onClick={() => {
+                if(!window.confirm('Remove this tract and its saved notes?'))return;
                 onDelete(draft.id);
                 dialogRef.current?.close('');
               }}
@@ -428,15 +446,15 @@ export function ParcelDossierDialog({
               <MapPin size={14} aria-hidden="true" />
               <span>Locate</span>
             </button>
-            <button type="button" className="btn btn-sm" onClick={() => window.print()}>
+            <button type="button" className="btn btn-sm" disabled={draft.sensitivityTier==='thpo_restricted'} onClick={() => window.print()}>
               <Printer size={14} aria-hidden="true" />
               <span>Print Brief</span>
             </button>
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              onClick={() => {
-                onSave(draft);
+              onClick={async () => {
+                try{await onSave(draft)}catch{setSaveError('Unable to save. Check browser storage and retry.');return}
                 dialogRef.current?.close('');
               }}
             >
@@ -451,25 +469,29 @@ export function ParcelDossierDialog({
                 <div style={{ fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#0d6e4c', fontWeight: 700 }}>
                   Choctaw Nation Tribal Land Reclamation · 25 CFR Part 151 Screening Packet
                 </div>
-                <h1>{draft.name}</h1>
+                <h1>{shouldGeneralizePrintCoords?'Generalized tract':draft.name}</h1>
                 <div style={{ fontSize: 11, color: '#333' }}>
-                  {draft.county} County, OK · District: {draft.historicDistrict ?? 'Unclassified'} · PLSS: {draft.plssDescription || 'Pending'}
+                  {draft.county} County, OK · District: {draft.historicDistrict ?? 'Unclassified'} · PLSS: {shouldGeneralizePrintCoords?'Withheld':draft.plssDescription || 'Pending'}
                 </div>
                 <div style={{ fontSize: 10, color: '#555', marginTop: 2 }}>
                   Coordinates:{' '}
                   {shouldGeneralizePrintCoords
-                    ? `${draft.centroid.lat.toFixed(2)}°N, ${Math.abs(draft.centroid.lon).toFixed(2)}°W [Generalized per ARPA / NHPA §304 / TK-CS]`
+                    ? 'Withheld'
                     : `${draft.centroid.lat.toFixed(5)}°N, ${Math.abs(draft.centroid.lon).toFixed(5)}°W`}{' '}
                   · Acreage: {draft.acreage.toFixed(1)} ac · Status: {draft.status}
                 </div>
               </div>
               <div style={{ textAlign: 'right', fontSize: 10, color: '#555' }}>
-                <div><strong>CLTMPR v3 Public PoC</strong></div>
+                <div><strong>CLTMPR · Planning draft</strong></div>
                 <div>Generated: {new Date().toLocaleDateString('en-US')}</div>
                 <div>Tier: {draft.sensitivityTier}</div>
               </div>
             </div>
 
+            <h2>Field plan</h2>
+            {!shouldGeneralizePrintCoords&&<p>{draft.nextAction||'Next action pending'} · {draft.followUpDate||'No due date'}</p>}
+            <p>{draft.fieldChecks?.join(' · ')||'No field checks recorded'}</p>
+            <p>{draft.screening?'Screened '+draft.screening.timestamp.slice(0,10)+' · Verify '+(draft.screening.dataSources.filter(x=>x.status==='error'||x.status==='fallback'||(x.id==='fema-nfhl'&&x.status!=='ok')).map(x=>x.agency).join(', ')||'agency records before use'):'Screening pending'}</p>
             <h2>Screening Scores</h2>
             <div className="print-grid-4">
               <div className="print-kpi"><div>Composite</div><strong style={{ fontSize: 18 }}>{draft.compositeScore}/100</strong></div>
@@ -478,7 +500,7 @@ export function ParcelDossierDialog({
               <div className="print-kpi"><div>Feasibility / ESA</div><strong style={{ fontSize: 18 }}>{draft.feasibilityScore}/100</strong></div>
             </div>
 
-            <h2>4-Panel Satellite &amp; Bare-Earth LiDAR Contact Sheet (600 m Radius)</h2>
+            {!shouldGeneralizePrintCoords&&<h2>Satellite and terrain · 600 m radius</h2>}
             <div className="print-grid-4">
               {printPanels.map((p) => (
                 <div key={p.title} className="print-img-card">
@@ -490,10 +512,11 @@ export function ParcelDossierDialog({
 
             <div className="print-grid-2">
               <div>
-                <h2>Grant-Stack Financial Summary</h2>
-                {grantEstimate && (
+                <h2>Illustrative costs · funding unverified</h2>
+                {!priced&&<p>Price unknown</p>}
+                {priced&&grantEstimate && (
                   <div style={{ fontSize: 10.5, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                    <div><strong>Gross Cost:</strong> {formatUsd(grantEstimate.grossCost)} ({formatUsd(draft.estimatedPricePerAcre ?? 3400)}/ac)</div>
+                    <div><strong>Gross Cost:</strong> {formatUsd(grantEstimate.grossCost)}</div>
                     <div><strong>NRCS WRE Offset:</strong> −{formatUsd(grantEstimate.wreEasementOffset)}</div>
                     <div><strong>EQIP / EPA 319:</strong> −{formatUsd(grantEstimate.eqipAnd319CostShare)}</div>
                     <div><strong>USFWS TWG / NPS HPF:</strong> −{formatUsd(grantEstimate.wildlifeAndHeritageGrants)}</div>
@@ -502,17 +525,17 @@ export function ParcelDossierDialog({
                 )}
               </div>
               <div>
-                <h2>15-Source Environmental &amp; Regulatory Summary</h2>
+                <h2>Environmental screening summary</h2>
                 {draft.screening ? (
                   <div style={{ fontSize: 10.5, display: 'flex', flexDirection: 'column', gap: 3 }}>
                     <div><strong>Soil (SSURGO):</strong> {draft.screening.soil.muname ?? 'N/A'} ({draft.screening.soil.drainageClass ?? '—'})</div>
                     <div><strong>Land Cover (NLCD):</strong> {draft.screening.landCover?.nlcdClass ?? 'N/A'} · Canopy {draft.screening.landCover?.treeCanopyPct ?? '—'}%</div>
                     <div><strong>Road Access (TIGERweb):</strong> {draft.screening.roadAccess?.accessClass ?? 'N/A'}</div>
-                    <div><strong>OCC Wells / EPA FRS:</strong> {draft.screening.environmentalRisk?.riskLevel ?? 'Clear'} / {draft.screening.epaFacilities?.brownfieldOrSuperfundCount ?? 0} brownfield(s)</div>
-                    <div><strong>FEMA / USFWS ESA:</strong> {draft.screening.femaFlood?.zone ?? 'X'} / {draft.screening.criticalHabitat?.hasCriticalHabitatWithin5km ? 'Critical Habitat ≤5 km' : 'None ≤5 km'}</div>
+                    <div><strong>OCC Wells / EPA FRS:</strong> {draft.screening.environmentalRisk?.riskLevel ?? 'Unknown'} / {draft.screening.dataSources.some(x=>x.id==='epa-frs'&&x.status==='error')?'Unknown':draft.screening.epaFacilities?.brownfieldOrSuperfundCount??'Unknown'} brownfield(s)</div>
+                    <div><strong>FEMA / USFWS ESA:</strong> {draft.screening.dataSources.find(x=>x.id==='fema-nfhl')?.status==='ok'?draft.screening.femaFlood.zone:'Unverified'} / {draft.screening.dataSources.some(x=>x.id==='usfws-ch'&&x.status==='error')?'Unverified':draft.screening.criticalHabitat?.hasCriticalHabitatWithin5km ? 'Critical Habitat ≤5 km' : 'None ≤5 km'}</div>
                   </div>
                 ) : (
-                  <div style={{ fontSize: 10.5, color: '#555' }}>Pending live 15-API screening refresh.</div>
+                  <div style={{ fontSize: 10.5, color: '#555' }}>Pending screening refresh.</div>
                 )}
               </div>
             </div>

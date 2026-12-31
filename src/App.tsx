@@ -13,6 +13,8 @@ import type {
   ScoreWeights,
   ScreeningResult,
 } from '@shared/types.ts';
+import { useRegion, type LayerId } from './lib/region.ts';
+import { Atlas } from './components/Regional.tsx';
 import { Header, type ActiveTab } from './components/Header.tsx';
 import { InspectorPanel } from './components/InspectorPanel.tsx';
 import { MapWorkspace, type ScreeningPresetId } from './components/MapWorkspace.tsx';
@@ -41,12 +43,13 @@ const THEME_KEY = 'cltmpr_theme_v2';
 
 const TAB_TITLES: Record<ActiveTab, string> = {
   map: 'Map Explorer | CLTMPR — Choctaw Nation Tribal Land Reclamation',
+  atlas: 'County explorer | CLTMPR',
   pipeline: 'Reclamation Pipeline | CLTMPR — Choctaw Nation Tribal Land Reclamation',
   flora: 'Cultural Flora Guide | CLTMPR — Choctaw Nation Tribal Land Reclamation',
   methodology: 'Methodology & Sovereignty | CLTMPR — Choctaw Nation Tribal Land Reclamation',
 };
 
-const VALID_TABS: ActiveTab[] = ['map', 'pipeline', 'flora', 'methodology'];
+const VALID_TABS: ActiveTab[] = ['map', 'atlas', 'pipeline', 'flora', 'methodology'];
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException ? err.name === 'AbortError' : err instanceof Error && err.name === 'AbortError';
@@ -60,7 +63,28 @@ export default function App() {
       return 'light';
     }
   });
-  const [activeTab, setActiveTab] = useState<ActiveTab>('map');
+  const [activeTab, showTab] = useState<ActiveTab>('map');
+  const region=useRegion();
+  const [county,setCounty]=useState('40079');
+  const [regionLayers,setRegionLayers]=useState<LayerId[]>(['mines','stations']);
+  const [notice,setNotice]=useState('');
+  const [mobilePanel,setMobilePanel]=useState(false);
+  const [selectedTract,setSelectedTract]=useState<string>();
+  const setActiveTab=useCallback((tab:ActiveTab)=>{
+    showTab(tab);
+    const url=new URL(location.href);
+    if(url.searchParams.get('tab')!==tab){
+      url.searchParams.set('tab',tab);
+      history.pushState(null,'',url);
+    }
+    window.scrollTo(0,0);
+  },[]);
+  useEffect(()=>{
+    const back=()=>{const t=new URLSearchParams(location.search).get('tab') as ActiveTab;showTab(VALID_TABS.includes(t)?t:'map')};
+    window.addEventListener('popstate',back);
+    return ()=>window.removeEventListener('popstate',back);
+  },[]);
+  const openAtlas=(id?:string)=>{if(id)setCounty(id);setActiveTab('atlas')};
   const [boundaryGeoJson, setBoundaryGeoJson] = useState<GeoJsonFeatureCollection | null>(null);
   const [parcels, setParcels] = useState<CandidateParcel[]>([]);
   const [storageMode, setStorageMode] = useState<'supabase' | 'local'>('local');
@@ -99,7 +123,10 @@ export default function App() {
   const screenAbortRef = useRef<AbortController | null>(null);
   const deepLinkHandledRef = useRef(false);
 
-  const announce = useCallback((msg: string) => setAnnouncement(msg), []);
+  const announce = useCallback((msg: string) => {setAnnouncement(msg);setNotice(msg)}, []);
+  useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),4300);return ()=>clearTimeout(t)},[notice]);
+  useEffect(()=>{if(screeningLoading||screeningResult||screeningError||transectProfile)setMobilePanel(true)},[screeningLoading,screeningResult,screeningError,transectProfile]);
+  const clearResult=()=>{screenAbortRef.current?.abort();screenAbortRef.current=null;setScreeningLoading(false);setScreeningError(null);setScreeningResult(null);setSelectedTract(undefined);setTransectProfile(null);setMobilePanel(false)};
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -117,7 +144,8 @@ export default function App() {
   useEffect(() => () => screenAbortRef.current?.abort(), []);
 
   const refreshParcels = useCallback(async () => {
-    const res = await loadParcels();
+    const res = await loadParcels().catch((err:Error)=>{announce(err.message);return null});
+    if(!res)return;
     setParcels(res.parcels);
     setStorageMode(res.mode);
   }, []);
@@ -154,6 +182,7 @@ export default function App() {
     screenAbortRef.current?.abort();
     const ctrl = new AbortController();
     screenAbortRef.current = ctrl;
+    setSelectedTract(undefined);
     return ctrl;
   };
 
@@ -162,9 +191,10 @@ export default function App() {
       const ctrl = startNewScreenAbort();
       setScreeningLoading(true);
       setScreeningError(null);
-      setLoadingLabel(`Screening ${lat.toFixed(4)}°N, ${Math.abs(lon).toFixed(4)}°W across 15 public APIs…`);
+      setLoadingLabel(`Screening ${lat.toFixed(4)}°N, ${Math.abs(lon).toFixed(4)}°W across public sources…`);
       try {
         const res = await apiScreenPoint(lat, lon, weights, 0, ctrl.signal);
+        if(ctrl.signal.aborted)return;
         setScreeningResult(res);
         setTransectProfile(null);
         announce(`Screened ${res.boundary.countyName ?? 'Oklahoma'} site. Composite score ${res.compositeScore} out of 100.`);
@@ -185,9 +215,10 @@ export default function App() {
       const ctrl = startNewScreenAbort();
       setScreeningLoading(true);
       setScreeningError(null);
-      setLoadingLabel('Running geodesic area & multi-point interior screening across 15 public APIs…');
+      setLoadingLabel('Running geodesic area & multi-point interior screening across public sources…');
       try {
         const res = await apiScreenParcel(polygon, weights, ctrl.signal);
+        if(ctrl.signal.aborted)return;
         setScreeningResult(res);
         setTransectProfile(null);
         announce(`Tract screened (${res.acreage.toFixed(1)} acres). Composite score ${res.compositeScore}/100.`);
@@ -209,7 +240,7 @@ export default function App() {
       setScreeningLoading(true);
       setScreeningError(null);
       setLoadingLabel(
-        `Snapping Dawes-era ${level === 'aliquot' ? '40-ac PLSS aliquot' : '640-ac PLSS section'} boundary & screening 15 APIs…`,
+        `Snapping Dawes-era ${level === 'aliquot' ? '40-ac PLSS aliquot' : '640-ac PLSS section'} boundary & screening public sources…`,
       );
       try {
         const snapped = await apiSnapPlss(lat, lon, level, ctrl.signal);
@@ -221,6 +252,7 @@ export default function App() {
             legalDescription: snapped.legalLabel || res.plss.legalDescription,
           },
         };
+        if(ctrl.signal.aborted)return;
         setScreeningResult(merged);
         setTransectProfile(null);
         announce(`Snapped ${snapped.legalLabel} (${merged.acreage.toFixed(1)} ac). Composite score ${merged.compositeScore}/100.`);
@@ -288,7 +320,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab') as ActiveTab | null;
     if (tabParam && VALID_TABS.includes(tabParam)) {
-      setActiveTab(tabParam);
+      showTab(tabParam);
     }
     const lat = Number(params.get('lat'));
     const lon = Number(params.get('lon'));
@@ -323,7 +355,7 @@ export default function App() {
         rivercaneScore: res.rivercaneBreakdown.score,
         culturalScore: res.culturalBreakdown.score,
         feasibilityScore: res.feasibilityBreakdown.score,
-        estimatedPricePerAcre: 3400,
+        estimatedPricePerAcre: undefined,
         screening: res,
         checklist: createDefaultFeeToTrustChecklist(),
         localContextLabels: res.culturalBreakdown.score >= 70 ? ['tk-cs'] : [],
@@ -333,6 +365,7 @@ export default function App() {
       };
       const saved = await saveParcel(parcel);
       await refreshParcels();
+      setSelectedTract(saved.id);
       setActiveDossier(saved);
       announce(`Saved "${saved.name}" to Tribal Land Reclamation pipeline.`);
     },
@@ -358,9 +391,16 @@ export default function App() {
           screening: fresh,
           updatedAt: new Date().toISOString(),
         };
+        const previous=parcel.screening;
+        const failed=fresh.dataSources.filter(s=>s.status==='error');
+        if(previous&&failed.some(s=>previous.dataSources.some(o=>o.id===s.id&&o.status==='ok'))){
+          announce('Some prior sources are unavailable. Retained the previous screening.');
+          return;
+        }
         const saved = await saveParcel(updated);
         await refreshParcels();
         if (activeDossier?.id === parcel.id) setActiveDossier(saved);
+        setSelectedTract(saved.id);
         setScreeningResult(fresh);
         announce(`Re-screened "${saved.name}" live. Updated composite score: ${saved.compositeScore}/100.`);
       } catch (err) {
@@ -376,7 +416,7 @@ export default function App() {
     async (imported: CandidateParcel[]) => {
       if (imported.length === 0) return;
       for (const p of imported) {
-        await saveParcel({ ...p, estimatedPricePerAcre: p.estimatedPricePerAcre ?? 3400 });
+        try{await saveParcel(p)}catch{await refreshParcels();throw Error('Import stopped because local storage is unavailable or full. Check Tracts for completed saves.')}
       }
       await refreshParcels();
       announce(`Imported ${imported.length} candidate tract(s) into the pipeline.`);
@@ -385,7 +425,7 @@ export default function App() {
   );
 
   const handleBatchScreenUnscreened = useCallback(async () => {
-    const targets = parcels.filter((p) => !p.screening);
+    const targets = parcels.filter((p) => !p.isSamplePoc && !p.screening);
     if (targets.length === 0) return;
     setBatchScreening(true);
     let done = 0;
@@ -461,14 +501,15 @@ export default function App() {
       <a href="#main-content" className="skip-link visually-hidden">Skip to main content</a>
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
 
+      {notice&&<button className="notice" onClick={()=>setNotice('')}>{notice}</button>}
       <Header
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        onQuickJump={handleQuickJump}
+        onQuickJump={(...args)=>{clearResult();handleQuickJump(...args)}}
         storageMode={storageMode}
         isSupabaseConfigured={isSupabaseConfigured}
         userEmail={userEmail}
-        parcelCount={parcels.length}
+        parcelCount={parcels.filter(p=>!p.isSamplePoc).length}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
         onOpenAuth={() => setAuthOpen(true)}
@@ -477,32 +518,37 @@ export default function App() {
 
       <main id="main-content" className="main-content" tabIndex={-1}>
         {activeTab === 'map' && (
-          <div className="map-workspace">
+          <div className={'map-workspace'+(mobilePanel?' panel-open':'')}>
+            <div className="mobile-switch"><button aria-pressed={!mobilePanel} onClick={()=>setMobilePanel(false)}>Map tools</button><button aria-pressed={mobilePanel} onClick={()=>setMobilePanel(true)}>{screeningLoading?'Checking…':screeningResult?'Site results':'Start here'}</button></div>
             <MapWorkspace
+              region={region.data} activeLayers={regionLayers} setActiveLayers={setRegionLayers}
               boundaryGeoJson={boundaryGeoJson}
-              parcels={parcels}
+              parcels={parcels.filter(p=>!p.isSamplePoc)}
               screeningResult={screeningResult}
               gbifSpecies={gbifSpecies}
               gbifRecords={gbifRecords}
               onGbifSpeciesChange={setGbifSpecies}
               focusTarget={focusTarget}
               requestedPreset={requestedPreset}
-              onPointSelected={(lat, lon) => void handleScreenPoint(lat, lon)}
+              onPointSelected={handleScreenPoint}
               onSnapPlssRequested={(lat, lon, level) => void handleSnapPlss(lat, lon, level)}
               onPolygonCompleted={(poly) => void handlePolygonCompleted(poly)}
-              onBatchImported={(items) => void handleBatchImported(items)}
+              onBatchImported={handleBatchImported}
               onRunTransect={(coords) => void handleRunTransect(coords)}
               onOpenParcelDossier={(p) => setActiveDossier(p)}
               onAnnounce={announce}
             />
             <InspectorPanel
+              key={screeningResult?.timestamp??'empty'}
+              region={region} onAtlas={openAtlas} onClear={clearResult} onShowMap={()=>setMobilePanel(false)}
+              saved={parcels.find(p=>p.id===selectedTract)}
               result={screeningResult}
               loading={screeningLoading}
               loadingLabel={loadingLabel}
               error={screeningError}
               weights={weights}
               onWeightsChange={setWeights}
-              onSaveParcel={(r) => void handleSaveFromScreening(r)}
+              onSaveParcel={(r) => {const existing=parcels.find(p=>p.id===selectedTract);if(existing)setActiveDossier(existing);else void handleSaveFromScreening(r).catch(()=>announce('Unable to save. Check available browser storage.'))}}
               onSelectLandmark={handleSelectLandmark}
               onSwitchToLidar={() => setRequestedPreset({ id: 'lidar', nonce: Date.now() })}
               onOpenContactSheet={() => setContactSheetOpen(true)}
@@ -521,7 +567,8 @@ export default function App() {
           </div>
         )}
 
-        <Suspense fallback={null}>
+        {activeTab==='atlas'&&<Atlas state={region} id={county} setId={setCounty} onCounty={(lat,lon)=>{clearResult();handleQuickJump(lat,lon,10);setActiveTab('map')}} jump={(lat,lon,layer)=>{setRegionLayers(l=>l.includes(layer)?l:[...l,layer]);setActiveTab('map');handleQuickJump(lat,lon,14);void handleScreenPoint(lat,lon)}}/>}
+        <Suspense fallback={<div className="page-container">Opening…</div>}>
           {activeTab === 'pipeline' && (
             <PipelineView
               parcels={parcels}
@@ -529,16 +576,17 @@ export default function App() {
               onFocusOnMap={(p) => {
                 setActiveTab('map');
                 handleQuickJump(p.centroid.lat, p.centroid.lon, 13, undefined, p.name);
-                if (p.screening) setScreeningResult(p.screening);
+                clearResult();setSelectedTract(p.id);setScreeningResult(p.screening);
               }}
+              onStart={()=>{clearResult();setActiveTab('map')}}
               onResetSamples={() => {
-                setParcels(resetSampleParcels());
-                announce('Restored 4 Choctaw Nation sample PoC tracts.');
+                try{setParcels(resetSampleParcels())}catch{announce('Cannot add demo tracts. Check browser storage.');return}
+                announce('Added missing demo tracts. Saved tracts were kept.');
               }}
               onReScreenParcel={(p) => void handleReScreenParcel(p)}
               onCompareSelected={(selected) => setCompareList(selected)}
               reScreeningId={reScreeningId}
-              onImportParcels={(items) => void handleBatchImported(items)}
+              onImportParcels={handleBatchImported}
               onBatchScreenUnscreened={() => void handleBatchScreenUnscreened()}
               onQuickStatusChange={(id, status) => void handleQuickStatusChange(id, status)}
               batchScreening={batchScreening}
@@ -560,12 +608,13 @@ export default function App() {
             announce(`Saved changes to "${updated.name}".`);
           }}
           onDelete={async (id) => {
-            await deleteParcel(id);
+            await deleteParcel(id);if(id===selectedTract)clearResult();
             await refreshParcels();
             announce('Removed candidate tract from pipeline.');
           }}
           onFocusOnMap={(p) => {
             setActiveTab('map');
+            clearResult();setSelectedTract(p.id);setScreeningResult(p.screening);
             handleQuickJump(p.centroid.lat, p.centroid.lon, 13, undefined, p.name);
           }}
           onReScreen={(p) => void handleReScreenParcel(p)}

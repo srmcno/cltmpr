@@ -65,7 +65,7 @@ export function AuthDialog({ open, userEmail, onClose, onAuthChanged }: AuthDial
   return (
     <dialog ref={dialogRef} closedby="any" aria-labelledby="auth-dialog-title" style={{ maxWidth: 460 }}>
       <div className="dialog-header">
-        <h1 id="auth-dialog-title">Storage &amp; Supabase Auth</h1>
+        <h1 id="auth-dialog-title">Your workspace</h1>
         <button type="button" className="btn btn-icon" aria-label="Close storage dialog" onClick={() => dialogRef.current?.close('')}>
           <X size={16} aria-hidden="true" />
         </button>
@@ -74,15 +74,10 @@ export function AuthDialog({ open, userEmail, onClose, onAuthChanged }: AuthDial
         {!isSupabaseConfigured ? (
           <>
             <p style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
-              Running in <strong>Public PoC Local Mode</strong>. Your saved candidate tracts persist in this browser&apos;s <code>localStorage</code> and can be exported to GeoJSON or CSV anytime.
+              <strong>Tracts are saved in this browser.</strong> They do not sync to another device. Clearing site data removes them. Export your field kit before leaving for a visit.
             </p>
-            <div className="panel-box" style={{ background: 'var(--bg-canvas)', fontSize: 12 }}>
-              <strong>To enable multi-user Supabase PostGIS + RLS:</strong>
-              <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                <li>Create a Supabase project and run <code>supabase/migrations/20261231000000_cltmpr_schema.sql</code>.</li>
-                <li>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in Netlify or local <code>.env</code>.</li>
-                <li>Redeploy — CLTMPR connects automatically.</li>
-              </ol>
+            <div className="panel-box">
+              Regional maps and measurements use public Supabase data. Site screening sends coordinates to map services. Do not enter restricted locations, personal information or confidential notes.
             </div>
           </>
         ) : userEmail ? (

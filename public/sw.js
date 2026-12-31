@@ -1,6 +1,6 @@
-const SHELL_CACHE = 'cltmpr-shell-v3';
-const API_CACHE = 'cltmpr-api-v3';
-const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const SHELL_CACHE = 'cltmpr-shell-v5';
+const API_CACHE = 'cltmpr-api-v5';
+const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/seal.png', '/seal-white.png', '/region-v1.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -15,7 +15,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== SHELL_CACHE && k !== API_CACHE)
+            .filter((k) => k.startsWith('cltmpr-') && k !== SHELL_CACHE && k !== API_CACHE)
             .map((k) => caches.delete(k)),
         ),
       )
@@ -33,6 +33,7 @@ self.addEventListener('fetch', (event) => {
 
   // Network-first with cache fallback for same-origin GET /api/* (e.g. /api/choctaw-boundary, /api/gbif-species)
   if (url.pathname.startsWith('/api/')) {
+    if (!['/api/choctaw-boundary','/api/gbif-species','/api/region'].includes(url.pathname)) return;
     event.respondWith(
       fetch(request)
         .then((res) => {
