@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'cltmpr-shell-v7';
-const API_CACHE = 'cltmpr-api-v7';
+const SHELL_CACHE = 'cltmpr-shell-v8';
+const API_CACHE = 'cltmpr-api-v8';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/seal.png', '/seal-white.png', '/region-v1.json'];
 
 self.addEventListener('install', (event) => {
@@ -29,7 +29,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   // Never cache cross-origin map tiles (Google Maps / ArcGIS ToS & storage quota protection)
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || url.pathname === '/map-view' || url.pathname === '/map-bridge.js') return;
 
   // Network-first with cache fallback for same-origin GET /api/* (e.g. /api/choctaw-boundary, /api/gbif-species)
   if (url.pathname.startsWith('/api/')) {

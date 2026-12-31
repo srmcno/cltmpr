@@ -4,7 +4,7 @@ import { computeGrantStackEstimate } from '@shared/scoring.ts';
 import { attachDialogLightDismiss } from '@/lib/dialogFallback.ts';
 import { isSensitiveForExternalExport, exportParcelsToGpx, exportParcelsToKml } from '@/lib/fieldExport.ts';
 import type { AcquisitionStatus, CandidateParcel, ExportSovereigntyMode, LocalContextLabelId, SensitivityTier } from '@shared/types.ts';
-import { DollarSign, Download, ExternalLink, MapPin, Printer, RefreshCw, Trash2, X } from 'lucide-react';
+import { DollarSign, Download, ExternalLink, MapPin, RefreshCw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 const STATUS_OPTIONS: AcquisitionStatus[] = [
@@ -448,10 +448,6 @@ export function ParcelDossierDialog({
               <span>Locate</span>
             </button>
             <BriefButton parcel={draft}/>
-            <button type="button" className="btn btn-sm" disabled={draft.sensitivityTier==='thpo_restricted'} onClick={() => window.print()}>
-              <Printer size={14} aria-hidden="true" />
-              <span>Print Brief</span>
-            </button>
             <button
               type="button"
               className="btn btn-sm btn-primary"

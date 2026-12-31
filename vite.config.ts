@@ -19,7 +19,9 @@ export default defineConfig({
     target: 'esnext',
     outDir: 'dist',
     rollupOptions: {
+      input:{main:path.resolve(__dirname,'index.html'),'map-bridge':path.resolve(__dirname,'src/map-bridge.ts')},
       output: {
+        entryFileNames: a=>a.name==='map-bridge'?'map-bridge.js':'assets/[name]-[hash].js',
         manualChunks: {
           leaflet: ['leaflet'],
           'google-maps': ['@vis.gl/react-google-maps'],

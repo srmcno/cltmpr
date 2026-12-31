@@ -211,3 +211,24 @@ body,#root :is(h1,h2,h3,h4,h5,h6,strong,b,button,a,label,select,textarea,input,s
 @media(max-width:1250px){#root .brand-title h1{font-size:17px}#root .nav-tab{padding-inline:7px}}
 @media(max-width:740px){#root .brand-title h1{font-size:16px}#root .brand-subtitle{font-size:10.5px}}
 @media(max-width:420px){#root .brand-title h1{font-size:15px}}
+
+/* A separate caption keeps every priority band clear of the score ring. */
+.score-hero .score-hero-top{display:grid;grid-template-columns:minmax(0,1fr) 86px;align-items:center;gap:12px;overflow-wrap:anywhere}
+.score-hero .radial-gauge{width:86px;height:auto;display:grid;grid-template-rows:78px auto;justify-items:center;gap:5px}
+.score-hero .radial-gauge svg,.score-hero .radial-gauge-label{grid-area:1/1;position:static;align-self:center;justify-self:center}
+#root .radial-gauge .radial-gauge-num{font:400 24px/1 var(--font-sans);font-variant-numeric:tabular-nums}
+#root .radial-gauge .radial-gauge-tier{grid-area:2/1;margin:0;font:400 14px/1.4 var(--font-sans);text-transform:none;letter-spacing:0;white-space:nowrap;color:var(--accent-forest);background:var(--accent-forest-soft);border-radius:16px;padding:2px 9px}
+#root .score-hero .score-mini-label{font-size:12px;font-weight:400;letter-spacing:0;text-transform:none}
+#root .score-hero .score-mini-val{font:400 21px/1.35 var(--font-sans);font-variant-numeric:tabular-nums}
+#root .score-hero .score-sub-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#root .score-hero .score-mini{padding:6px 5px;min-width:0;overflow-wrap:anywhere}
+#root .score-hero .badge{font-size:12px;white-space:normal}
+#root .score-hero-top .mono{font-size:12.5px!important;line-height:1.48;color:var(--ink-secondary)!important}
+#root .score-hero-top>div:first-child>div:nth-child(2){font-size:16px!important;line-height:1.38;font-weight:400!important}
+#root .inspector-inner{font-size:15px;line-height:1.48}
+#root .inspector-inner .btn-sm{font-size:13.5px;min-height:34px}
+#root .inspector-inner .fine{font-size:12.5px;line-height:1.55}
+#root .inspector-inner .score-hero{background:var(--bg-surface);border-radius:14px}
+
+:root{--font-sans:"Segoe UI Variable Text","Segoe UI",Aptos,Calibri,system-ui,sans-serif;--font-display:"Gill Sans Nova","Gill Sans MT","Segoe UI",sans-serif}
+#root .brand-title h1,#root .start h2{font-family:var(--font-display)!important}

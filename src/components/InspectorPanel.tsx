@@ -100,8 +100,8 @@ function RadialScoreGauge({ score, tier }: { score: number; tier: string }) {
       </svg>
       <div className="radial-gauge-label">
         <span className="radial-gauge-num">{score}</span>
-        <span className="radial-gauge-tier">{tier}</span>
       </div>
+      <span className="radial-gauge-tier">{tier}</span>
     </div>
   );
 }

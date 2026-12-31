@@ -19,3 +19,9 @@
     X-Content-Type-Options = "nosniff"
     X-Frame-Options = "DENY"
     Referrer-Policy = "strict-origin-when-cross-origin"
+
+
+[[headers]]
+  for = "/map-bridge.js"
+  [headers.values]
+    Cache-Control = "no-store"
