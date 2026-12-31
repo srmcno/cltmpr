@@ -122,10 +122,12 @@ export function MapWorkspace({
   const drawGroupRef = useRef<L.LayerGroup | null>(null);
   const measureGroupRef = useRef<L.LayerGroup | null>(null);
 
-  const [engine, setEngine] = useState<'leaflet' | 'google'>('leaflet');
+  const [engine, setEngine] = useState<'leaflet' | 'google'>(() => (GOOGLE_MAPS_API_KEY ? 'google' : 'leaflet'));
   const [googleNotice, setGoogleNotice] = useState(false);
   const [mapCenter, setMapCenter] = useState({ lat: 34.48, lon: -95.48 });
   const [mapZoom, setMapZoom] = useState(8);
+  const [cameraNonce, setCameraNonce] = useState(0);
+  const viewportRef = useRef({ lat: 34.48, lon: -95.48, zoom: 8 });
 
   const [mode, setMode] = useState<'point' | 'draw' | 'measure'>('point');
   const [basemap, setBasemap] = useState<BasemapId>('esri-clarity');
@@ -203,6 +205,7 @@ export function MapWorkspace({
 
   useEffect(() => {
     if (!requestedPreset) return;
+    setEngine('leaflet');
     applyPreset(requestedPreset.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedPreset?.nonce]);
@@ -212,8 +215,8 @@ export function MapWorkspace({
     if (engine !== 'leaflet' || !mapElRef.current || mapRef.current) return;
 
     const map = L.map(mapElRef.current, {
-      center: [mapCenter.lat, mapCenter.lon],
-      zoom: mapZoom,
+      center: [viewportRef.current.lat, viewportRef.current.lon],
+      zoom: viewportRef.current.zoom,
       zoomControl: false,
       preferCanvas: true,
     });
@@ -243,8 +246,10 @@ export function MapWorkspace({
 
     map.on('moveend zoomend', () => {
       const c = map.getCenter();
+      const z = map.getZoom();
+      viewportRef.current = { lat: c.lat, lon: c.lng, zoom: z };
       setMapCenter({ lat: c.lat, lon: c.lng });
-      setMapZoom(map.getZoom());
+      setMapZoom(z);
     });
 
     mapRef.current = map;
@@ -617,12 +622,17 @@ export function MapWorkspace({
   // Quick Jump Pan/Zoom
   useEffect(() => {
     if (!focusTarget) return;
+    viewportRef.current = { lat: focusTarget.lat, lon: focusTarget.lon, zoom: focusTarget.zoom };
     setMapCenter({ lat: focusTarget.lat, lon: focusTarget.lon });
     setMapZoom(focusTarget.zoom);
+    setCameraNonce((n) => n + 1);
     if (mapRef.current) {
       mapRef.current.flyTo([focusTarget.lat, focusTarget.lon], focusTarget.zoom, { duration: 0.7 });
     }
-    if (focusTarget.preset) applyPreset(focusTarget.preset);
+    if (focusTarget.preset) {
+      setEngine('leaflet');
+      applyPreset(focusTarget.preset);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTarget?.nonce]);
 
@@ -648,8 +658,10 @@ export function MapWorkspace({
       const lat = Number(coordMatch[1]);
       const lon = Number(coordMatch[2]);
       if (isValidFiniteCoord(lat, lon) && isWithinOklahomaBounds(lat, lon)) {
+        viewportRef.current = { lat, lon, zoom: 14 };
         setMapCenter({ lat, lon });
         setMapZoom(14);
+        setCameraNonce((n) => n + 1);
         mapRef.current?.flyTo([lat, lon], 14, { duration: 0.6 });
         onPointSelected(lat, lon);
         return;
@@ -661,16 +673,20 @@ export function MapWorkspace({
     const ql = q.toLowerCase();
     const lm = LANDMARK_PRESETS.find((l) => l.name.toLowerCase().includes(ql) || l.region.toLowerCase().includes(ql));
     if (lm) {
+      viewportRef.current = { lat: lm.center.lat, lon: lm.center.lon, zoom: lm.zoom };
       setMapCenter({ lat: lm.center.lat, lon: lm.center.lon });
       setMapZoom(lm.zoom);
+      setCameraNonce((n) => n + 1);
       mapRef.current?.flyTo([lm.center.lat, lm.center.lon], lm.zoom, { duration: 0.6 });
       onPointSelected(lm.center.lat, lm.center.lon);
       return;
     }
     const county = CHOCTAW_COUNTIES.find((c) => c.name.toLowerCase().includes(ql) || c.seat.toLowerCase().includes(ql));
     if (county) {
+      viewportRef.current = { lat: county.center.lat, lon: county.center.lon, zoom: 11 };
       setMapCenter({ lat: county.center.lat, lon: county.center.lon });
       setMapZoom(11);
+      setCameraNonce((n) => n + 1);
       mapRef.current?.flyTo([county.center.lat, county.center.lon], 11, { duration: 0.6 });
       onAnnounce(`Centered map on ${county.name} County.`);
       return;
@@ -747,11 +763,22 @@ export function MapWorkspace({
           apiKey={GOOGLE_MAPS_API_KEY}
           center={mapCenter}
           zoom={mapZoom}
+          cameraNonce={cameraNonce}
           boundaryGeoJson={boundaryGeoJson}
           parcels={parcels}
           screeningResult={screeningResult}
           onPointSelected={onPointSelected}
           onOpenParcelDossier={onOpenParcelDossier}
+          onViewportChange={(c, z) => {
+            viewportRef.current = { lat: c.lat, lon: c.lon, zoom: z };
+            setMapCenter(c);
+            setMapZoom(z);
+          }}
+          onSwitchToEsri={() => {
+            setEngine('leaflet');
+            setGoogleNotice(false);
+            onAnnounce('Switched to Esri GIS engine for LiDAR, NAIP CIR/NDVI, Wayback, and Swipe Compare.');
+          }}
         />
       ) : (
         <div ref={mapElRef} className="map-container" aria-label="Interactive Choctaw Nation Satellite GIS Map" />
@@ -792,6 +819,10 @@ export function MapWorkspace({
             className="tool-btn"
             aria-pressed={mode === 'draw'}
             onClick={() => {
+              if (engine === 'google') {
+                setEngine('leaflet');
+                onAnnounce('Switched to Esri GIS engine for tract drawing.');
+              }
               setMode('draw');
               setDrawPoints([]);
               setMeasurePoints([]);
@@ -805,6 +836,10 @@ export function MapWorkspace({
             className="tool-btn"
             aria-pressed={mode === 'measure'}
             onClick={() => {
+              if (engine === 'google') {
+                setEngine('leaflet');
+                onAnnounce('Switched to Esri GIS engine for riparian distance & buffer measurement.');
+              }
               setMode('measure');
               setDrawPoints([]);
               setMeasurePoints([]);

@@ -8,17 +8,23 @@ import {
   useApiLoadingStatus,
   useMap,
 } from '@vis.gl/react-google-maps';
-import { useEffect } from 'react';
+import { Layers } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+type GoogleMapTypeId = 'hybrid' | 'satellite' | 'terrain';
 
 interface GoogleMapEngineProps {
   apiKey: string;
   center: { lat: number; lon: number };
   zoom: number;
+  cameraNonce: number;
   boundaryGeoJson: GeoJsonFeatureCollection | null;
   parcels: CandidateParcel[];
   screeningResult: ScreeningResult | ParcelScreeningResult | null;
   onPointSelected: (lat: number, lon: number) => void;
   onOpenParcelDossier: (parcel: CandidateParcel) => void;
+  onViewportChange?: (center: { lat: number; lon: number }, zoom: number) => void;
+  onSwitchToEsri?: () => void;
 }
 
 function BoundaryOverlay({ boundaryGeoJson }: { boundaryGeoJson: GeoJsonFeatureCollection | null }) {
@@ -41,13 +47,15 @@ function BoundaryOverlay({ boundaryGeoJson }: { boundaryGeoJson: GeoJsonFeatureC
   return null;
 }
 
-function CameraController({ lat, lon, zoom }: { lat: number; lon: number; zoom: number }) {
+function CameraController({ lat, lon, zoom, nonce }: { lat: number; lon: number; zoom: number; nonce: number }) {
   const map = useMap();
   useEffect(() => {
-    if (!map) return;
+    if (!map || nonce <= 0) return;
     map.panTo({ lat, lng: lon });
     map.setZoom(zoom);
-  }, [map, lat, lon, zoom]);
+    // Only snap the camera on explicit programmatic jumps (nonce increments)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, nonce]);
   return null;
 }
 
@@ -85,12 +93,17 @@ export function GoogleMapEngine({
   apiKey,
   center,
   zoom,
+  cameraNonce,
   boundaryGeoJson,
   parcels,
   screeningResult,
   onPointSelected,
   onOpenParcelDossier,
+  onViewportChange,
+  onSwitchToEsri,
 }: GoogleMapEngineProps) {
+  const [googleMapType, setGoogleMapType] = useState<GoogleMapTypeId>('hybrid');
+
   return (
     <APIProvider
       apiKey={apiKey}
@@ -103,16 +116,24 @@ export function GoogleMapEngine({
           mapId="DEMO_MAP_ID"
           defaultCenter={{ lat: center.lat, lng: center.lon }}
           defaultZoom={zoom}
-          mapTypeId="hybrid"
+          mapTypeId={googleMapType}
           gestureHandling="greedy"
           style={{ width: '100%', height: '100%' }}
           internalUsageAttributionIds={['gmp_git_agentskills_v1']}
+          onIdle={(e) => {
+            const m = e.map;
+            const c = m.getCenter();
+            const z = m.getZoom();
+            if (c && typeof z === 'number' && Number.isFinite(z)) {
+              onViewportChange?.({ lat: c.lat(), lon: c.lng() }, z);
+            }
+          }}
           onClick={(e) => {
             const ll = e.detail.latLng;
             if (ll) onPointSelected(ll.lat, ll.lng);
           }}
         >
-          <CameraController lat={center.lat} lon={center.lon} zoom={zoom} />
+          <CameraController lat={center.lat} lon={center.lon} zoom={zoom} nonce={cameraNonce} />
           <BoundaryOverlay boundaryGeoJson={boundaryGeoJson} />
           {parcels.map((p) => (
             <AdvancedMarker
@@ -138,6 +159,83 @@ export function GoogleMapEngine({
             </AdvancedMarker>
           )}
         </GoogleMap>
+
+        <div
+          role="group"
+          aria-label="Google basemap style and Esri GIS switch"
+          style={{
+            position: 'absolute',
+            left: 12,
+            bottom: 28,
+            zIndex: 430,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 6,
+            padding: '5px 7px',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 10,
+            boxShadow: '0 4px 14px rgba(15, 23, 20, 0.14)',
+            backdropFilter: 'blur(8px)',
+          }}
+        >
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+            {(
+              [
+                ['hybrid', 'Hybrid'],
+                ['satellite', 'Satellite'],
+                ['terrain', 'Terrain'],
+              ] as const
+            ).map(([id, label]) => {
+              const active = googleMapType === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setGoogleMapType(id)}
+                  style={{
+                    height: 26,
+                    padding: '0 9px',
+                    borderRadius: 6,
+                    border: active ? '1px solid var(--accent-forest)' : '1px solid transparent',
+                    background: active ? 'var(--accent-forest)' : 'transparent',
+                    color: active ? '#ffffff' : 'var(--ink-primary)',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {onSwitchToEsri && (
+            <button
+              type="button"
+              onClick={onSwitchToEsri}
+              style={{
+                height: 26,
+                padding: '0 10px',
+                borderRadius: 6,
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-surface-elevated)',
+                color: 'var(--ink-primary)',
+                fontSize: 11.5,
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                cursor: 'pointer',
+              }}
+            >
+              <Layers size={12} aria-hidden="true" style={{ color: 'var(--accent-forest)' }} />
+              <span>Esri + LiDAR / NAIP</span>
+            </button>
+          )}
+        </div>
       </div>
     </APIProvider>
   );
