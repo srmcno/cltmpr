@@ -6,7 +6,7 @@ import countyBoundaries from './county-outlines.json'
 
 const clean=(v:any)=>String(v??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/→/g,'to').replace(/[^\x20-\x7e\xa0-\xff–—“”‘’•…]/g,' ').replace(/\s+/g,' ').trim()
 const color=(s:string)=>rgb(...[0,2,4].map(i=>parseInt(s.slice(i,i+2),16)/255) as [number,number,number])
-const [pine,teal,ink,muted,line,pale,cream,amber,white,blue,soft]=['103E39','176557','192E30','506562','D3E0DA','EDF4F0','FAF4E8','BA863D','FFFFFF','337889','D0E7DB'].map(color)
+const [pine,teal,ink,muted,line,pale,amber,white,blue,soft]=['103E39','176557','192E30','506562','D3E0DA','EDF4F0','BA863D','FFFFFF','337889','D0E7DB'].map(color)
 const num=(x:number)=>x.toLocaleString('en-US',{maximumFractionDigits:1})
 async function regionalMap(loc:any,area:boolean){
  const img=new Image();img.src=base;await img.decode()
@@ -132,7 +132,7 @@ export async function visualReport(s:any){
  const baseY=Math.max(y+6,613)
  rule(38,baseY,574,baseY)
  highlights.slice(0,3).forEach((v:any,i:number)=>{const x=38+i*182;tx(['01    LAND','02    EVIDENCE','03    FOLLOW-UP'][i],x,baseY+21,8.5,teal);paragraph(v,x,baseY+40,161,10.2,13.4,ink,5)})
- start(s.scores?'Screening results':s.steps?'Project readiness':'Environmental and economic context')
+ start(s.scores?'Screening results':'Environmental and economic context')
  const chart=(s.metrics||[]).filter((v:any)=>Number.isFinite(v[1]))
  if(chart.length){
   const bound=s.scores?100:Math.max(1,...chart.map((v:any)=>v[1]))
@@ -141,10 +141,16 @@ export async function visualReport(s:any){
   for(const [name,value] of chart.slice(0,5)){tx(name,40,top+8,10);rect(172,top,320,8,pale);rect(172,top,Math.max(0,320*value/bound),8,teal);mark(172+320*value/bound,top+4,4,amber);tx(num(value)+(s.scores?' / 100':' mi'),507,top+8,9.6,pine);top+=21}
   top+=16
  }
- if(s.steps?.length){
-  tx('Project evidence',38,top,18,pine,display);top+=22
-  s.steps.slice(0,5).forEach(([name,present]:any,i:number)=>{let x=38+i*108;rect(x,top,102,54,present?pale:cream);mark(x+10,top+14,3,present?teal:amber);tx(name,x+19,top+17,8.6);tx(present?'Recorded':'Check',x+9,top+40,12,present?teal:muted)})
-  top+=82
+ if(s.coverage?.length===2){
+   const [ok,missing]=s.coverage,total=ok+missing
+   if(total>0){
+     tx('Source coverage',38,top,18,pine,display);top+=16
+     rect(38,top,535,10,amber)
+     if(ok>0)rect(38,top,535*ok/total,10,teal)
+     top+=28
+     mark(43,top-4,4,teal);tx(ok+' checks reported OK',56,top,10,teal)
+     mark(294,top-4,4,amber);tx(missing+' need review',306,top,10,ink);top+=26
+   }
  }
  if(econ){
   tx(econ.name+' County  /  economic context',38,top,18,pine,display);top+=20
